@@ -58,11 +58,18 @@ def yahoo_live(sym):
     day = idx[-1].date()
     reg_s = reg_e = None
     ctp = meta.get("currentTradingPeriod", {}).get("regular", {})
-    if ctp.get("start") and ctp.get("end"):
-        reg_s = datetime.fromtimestamp(ctp["start"], NY)
-        reg_e = datetime.fromtimestamp(ctp["end"], NY)
-        if reg_s.date() != day:      # 메타가 다른 날을 가리키면 기본값
-            reg_s = reg_e = None
+    def _ts(x):   # yfinance 버전에 따라 정수(유닉스 초) 또는 Timestamp
+        if isinstance(x, (int, float)):
+            return datetime.fromtimestamp(x, NY)
+        t_ = pd.Timestamp(x)
+        return (t_.tz_localize(UTC) if t_.tzinfo is None else t_).tz_convert(NY).to_pydatetime()
+    try:
+        if ctp.get("start") is not None and ctp.get("end") is not None:
+            reg_s, reg_e = _ts(ctp["start"]), _ts(ctp["end"])
+            if reg_s.date() != day:      # 메타가 다른 날을 가리키면 기본값
+                reg_s = reg_e = None
+    except Exception:
+        reg_s = reg_e = None
     if reg_s is None:
         reg_s = datetime.combine(day, dtime(9, 30), NY)
         reg_e = datetime.combine(day, dtime(16, 0), NY)
