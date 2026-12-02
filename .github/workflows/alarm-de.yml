@@ -1,0 +1,51 @@
+name: alarm-de
+
+# SOXL D·E·반등 뒤 숏 알람 계산 (scripts/alarm_de.py)
+# Claude 예약 작업이 workflow_dispatch로 깨운다. 결과는 alarm-live 브랜치의 soxl_alarm.json 한 파일로 덮어쓴다.
+# GitHub 자체 schedule은 몇 시간씩 밀리므로 쓰지 않는다.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'pre (개장 전) | close (마감 전)'
+        required: true
+        default: 'pre'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: alarm-de
+  cancel-in-progress: false
+
+jobs:
+  alarm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: 의존성 설치
+        run: pip install -r requirements.txt
+
+      - name: 알람 계산
+        run: python scripts/alarm_de.py --mode "${{ inputs.mode }}" --source yahoo --out /tmp/alarm
+
+      - name: 요약
+        run: cat /tmp/alarm/soxl_alarm.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: alarm-live 브랜치에 게시
+        run: |
+          cd /tmp/alarm
+          git init -q -b alarm-live
+          git config user.name  "alarm-bot"
+          git config user.email "alarm-bot@users.noreply.github.com"
+          git add soxl_alarm.json soxl_alarm.md
+          git commit -q -m "alarm ${{ inputs.mode }} $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" alarm-live
