@@ -294,3 +294,47 @@ m11 = et.loc["2026-11"]; P(f"  2026년 11월 ETF: {m11.sum():,.0f} BTC ({len(m11
 x26 = dd.loc["2026"]; P("  올해 큰 하락일의 유입 급증: " + " · ".join(f"{str(i)[5:10]} {r.ret:+.0%}/{r.in_z:+.1f}" for i, r in x26[x26.ret <= -0.05].iterrows() if r.in_z == r.in_z))
 
 open(os.path.join(OUT, "gaps_filled.txt"), "w").write("\n".join(L) + "\n")
+
+# ───────────────────────── 8) 2015년: 1분봉(Bitstamp) · 시장가 매수 비중(Bitfinex 체결) · 200주선
+P("\n== 7. 2015년 저점의 분 단위 모습 (Bitstamp 1분봉) 과 시장가 매수 비중 (Bitfinex 체결) — python3 fetch_2015.py 로 받는다")
+f1 = os.path.join(D, "bitstamp_1m_2015.csv.gz"); f2 = os.path.join(D, "bitfinex_1m_2015.csv.gz")
+if os.path.exists(f1) and os.path.exists(f2):
+    bs1 = pd.read_csv(f1, parse_dates=["date"]).set_index("date").sort_index(); bf1 = pd.read_csv(f2, parse_dates=["date"]).set_index("date").sort_index()
+    W15 = [("2014-10-05 15:00", "첫 투매"), ("2015-01-04 15:00", "파동"), ("2015-01-13 12:00", "첫날 폭락"), ("2015-01-14 07:00", "최종 저점★")]
+    P("  [Bitstamp] 저점 분(한국) | 저가 | −2%에 분 · −5%에 분 | +2%에 분 · +5%에 분 · +10%에 분 · +20%에 분 | 그 분 거래배 · ±3h 최대배 · 10분 몫 | +15분 · +60분 | 저가 5% 안에 있던 분(앞뒤 24h) · 10% 안")
+    for t0, nm in W15:
+        t = pd.Timestamp(t0); tm = bs1.low.loc[t: t + pd.Timedelta(minutes=59)].idxmin(); lm = bs1.low.loc[tm]
+        bef = bs1.loc[tm - pd.Timedelta(hours=24): tm]; aft = bs1.loc[tm: tm + pd.Timedelta(hours=24)]
+        def fall(pc):
+            b = bef[bef.high >= lm * (1 + pc)]; return (tm - b.index[-1]).total_seconds() / 60 if len(b) else np.nan
+        def rise(pc):
+            a = aft[aft.high >= lm * (1 + pc)]; return (a.index[0] - tm).total_seconds() / 60 if len(a) else np.nan
+        base = bs1.volume.loc[tm - pd.Timedelta(hours=72): tm - pd.Timedelta(hours=6)]; base = base[base > 0].median()
+        w3 = bs1.loc[tm - pd.Timedelta(hours=3): tm + pd.Timedelta(hours=3)]
+        v10 = bs1.volume.loc[tm - pd.Timedelta(minutes=5): tm + pd.Timedelta(minutes=5)].sum(); v120 = bs1.volume.loc[tm - pd.Timedelta(minutes=60): tm + pd.Timedelta(minutes=60)].sum()
+        w48 = bs1.loc[tm - pd.Timedelta(hours=24): tm + pd.Timedelta(hours=24)]
+        P(f"  {nm:<7} {(tm + KST).strftime('%Y-%m-%d %H:%M')} | {lm:>6.2f} | {v(fall(.02), '{:.0f}')} · {v(fall(.05), '{:.0f}')} | {v(rise(.02), '{:.0f}')} · {v(rise(.05), '{:.0f}')} · {v(rise(.10), '{:.0f}')} · {v(rise(.20), '{:.0f}')} |"
+          f" {bs1.volume.loc[tm] / base:.0f}배 · {w3.volume.max() / base:.0f}배 · {v10 / v120:.0%} | {bs1.high.loc[tm: tm + pd.Timedelta(minutes=15)].max() / lm - 1:+.1%} · {bs1.high.loc[tm: tm + pd.Timedelta(minutes=60)].max() / lm - 1:+.1%} |"
+          f" {int((w48.low <= lm * 1.05).sum())}분 · {int((w48.low <= lm * 1.10).sum())}분")
+    P("  [Bitfinex] 그 시간 저가 | 그 시간 시장가 매수 비중 · 24시간 · 다음 3시간 | 저점 앞 10분 · 뒤 10분 | 그 시간 거래량(BTC) · 평균 체결 크기(BTC, 앞 24시간 대비 배)")
+    hb = bf1.resample("1h").agg({"low": "min", "volume": "sum", "taker_buy_base": "sum", "trades": "sum"})
+    for t0, nm in W15:
+        t = pd.Timestamp(t0); r = hb.loc[t]; tm = bf1.low.loc[t: t + pd.Timedelta(minutes=59)].idxmin()
+        d24 = hb.loc[t - pd.Timedelta(hours=23): t]; n3 = hb.loc[t + pd.Timedelta(hours=1): t + pd.Timedelta(hours=3)]
+        b10 = bf1.loc[tm - pd.Timedelta(minutes=10): tm - pd.Timedelta(minutes=1)]; a10 = bf1.loc[tm + pd.Timedelta(minutes=1): tm + pd.Timedelta(minutes=10)]
+        avg = r.volume / r.trades; avg24 = d24.volume.iloc[:-1].sum() / d24.trades.iloc[:-1].sum()
+        P(f"  {nm:<7} {(t + KST).strftime('%Y-%m-%d %H시')} | {r.low:>6.2f} | {r.taker_buy_base / r.volume:.0%} · {d24.taker_buy_base.sum() / d24.volume.sum():.0%} · {n3.taker_buy_base.sum() / n3.volume.sum():.0%} |"
+          f" {b10.taker_buy_base.sum() / b10.volume.sum():.0%} · {a10.taker_buy_base.sum() / a10.volume.sum():.0%} | {r.volume:,.0f} · {avg:.2f} ({avg / avg24:.1f}배)")
+    x = bf1.loc["2015-01-14 05:00":"2015-01-14 10:00"].resample("1h").agg({"low": "min", "volume": "sum", "taker_buy_base": "sum"})
+    P("  [Bitfinex 2015-01-14 시간별, 한국 시간] " + " · ".join(f"{(i + KST).strftime('%H시')} 저가 {r.low:.0f} 매수 {r.taker_buy_base / r.volume:.0%}" for i, r in x.iterrows()))
+    y = bs1.loc["2015-01-14 07:00":"2015-01-14 07:59"]; tm = y.low.idxmin()
+    P("  [Bitstamp 2015-01-14 저점 앞뒤 분봉 저가] " + " ".join(f"{(i + KST).strftime('%H:%M')}:{r.low:.0f}" for i, r in bs1.loc[tm - pd.Timedelta(minutes=6): tm + pd.Timedelta(minutes=8)].iterrows()))
+    P(f"  거래소별 2015-01-14 저가: Bitstamp {bs1.low.loc['2015-01-14'].min():.2f} · Bitfinex {bf1.low.loc['2015-01-14'].min():.2f} / 하루 거래량: Bitstamp {bs1.volume.loc['2015-01-14'].sum():,.0f} · Bitfinex {bf1.volume.loc['2015-01-14'].sum():,.0f} BTC")
+else:
+    P("  (자료 없음 — python3 fetch_2015.py 먼저)")
+# 200주선 (2015년): 시세 기록이 2011-08부터라 Coin Metrics 일별 가격(2010-07~)으로 계산
+pc_ = cm.PriceUSD.dropna(); ma = pc_.rolling(1400).mean().shift(1)
+P(f"  200주 평균(Coin Metrics 일별 가격): 2015-01-14 {ma.get(pd.Timestamp('2015-01-14'), np.nan):,.0f} → 저가 152.4는 {152.4 / ma.get(pd.Timestamp('2015-01-14')) - 1:+.0%} · 그 약세장에서 종가가 200주선 아래였던 날 {int((pc_.loc['2013-12-01':'2015-01-14'] < ma.loc['2013-12-01':'2015-01-14']).sum())}일"
+  f" (첫날 {str((pc_.loc['2013-12-01':'2015-12-31'] < ma.loc['2013-12-01':'2015-12-31'])[lambda z: z].index.min())[:10]})")
+
+open(os.path.join(OUT, "gaps_filled.txt"), "w").write("\n".join(L) + "\n")
