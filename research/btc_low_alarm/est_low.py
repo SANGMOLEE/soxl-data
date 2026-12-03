@@ -207,6 +207,37 @@ for f_ in (0.985, 0.96, 0.92):     # 과거 첫 투매 → 바닥 사이 실현�
     cc = mix([lensA2 + lensD, lensB, E2 + lensC]); P(f"    실현가격이 바닥까지 {1-f_:.1%} 더 내려간다고 보면: 중앙 {q(cc,0.5):,.0f} (50% {q(cc,0.25):,.0f}~{q(cc,0.75):,.0f})")
 lenses = five
 
+# ───────── 11. 잘게 나눈 무게 (1,000달러 단위)
+P("\n== 11. 1,000달러 단위 — 무게 · 겹치는 방식을 바꿨을 때 최소~최대 · 구간 위끝까지 내려올 확률")
+nearB = [55130 * (1 + r.d30) for r in cond.itertuples() if 0.75 <= r.mvrv <= 1.13]     # 실현가격 근처에서 일어난 사례만
+RP4 = RP * 0.96
+V = {"기본": cdf, "다섯 잣대 따로": c5, "D 제외": c4, "모든 점 같은 무게": ca,
+     "점 폭 3%": mix(list(fam.values()), 0.03), "점 폭 8%": mix(list(fam.values()), 0.08),
+     "실현가격 4% 더 하락": mix([[v * RP4 for v in A.values()] + lensD, lensB, [0.88 * RP4] + lensE[1:] + lensC]),
+     "B를 실현가격 근처 사례만": mix([lensA + lensD, nearB, lensE + lensC])}
+def at(c, x): return float(np.interp(x, grid, c)) if x > grid[0] else 0.0
+top = float(grid[-1])
+ef = [top] + [float(x) for x in range(int((top - 1) // 1000) * 1000, 29000, -1000)] + [0.0]
+fine = []
+for hi_, lo_ in zip(ef[:-1], ef[1:]):
+    w = {k: at(c, hi_) - at(c, lo_) for k, c in V.items()}
+    nm = f"{lo_:,.0f} ~ {hi_:,.0f}" if lo_ > 0 else f"{hi_:,.0f} 미만"
+    fine.append(dict(구간=nm, 아래끝=lo_, 위끝=hi_, 무게=w["기본"], 최소=min(w.values()), 최대=max(w.values()), 위끝도달=at(cdf, hi_), **{f"[{k}]": v for k, v in w.items()}))
+    P(f"  {nm:>17s}: {w['기본']:5.1%}  ({min(w.values()):4.1%}~{max(w.values()):4.1%})  도달 {at(cdf, hi_):5.1%}")
+pd.DataFrame(fine).round(4).to_csv(os.path.join(OUT, "prob_fine.csv"), index=False)
+P("  방식별 한가운데: " + " · ".join(f"{k} {q(c, 0.5):,.0f}" for k, c in V.items()))
+
+P("\n== 12. 가격선별 — 닿을 확률 · 닿았을 때 거기서 3% 안에 바닥이 찍힐 확률 · 5% 넘게 더 내릴 확률 · 10% 넘게 더 내릴 확률  (괄호는 방식별 최소~최대)")
+levels = []
+for X in range(int((top - 1) // 1000) * 1000, 33000, -1000):
+    r_ = {}
+    for k, c in V.items():
+        t_ = at(c, X); r_[k] = (t_, (t_ - at(c, X * 0.97)) / t_, at(c, X * 0.95) / t_, at(c, X * 0.90) / t_)
+    b_ = r_["기본"]; mn = [min(v[i] for v in r_.values()) for i in range(4)]; mx = [max(v[i] for v in r_.values()) for i in range(4)]
+    levels.append(dict(가격선=X, 닿을확률=b_[0], 닿을확률_최소=mn[0], 닿을확률_최대=mx[0], 바닥3퍼안=b_[1], 바닥3퍼안_최소=mn[1], 바닥3퍼안_최대=mx[1], 더5퍼=b_[2], 더10퍼=b_[3]))
+    P(f"  {X:>7,}: 닿을 확률 {b_[0]:4.0%} ({mn[0]:.0%}~{mx[0]:.0%}) · 3% 안 바닥 {b_[1]:4.0%} ({mn[1]:.0%}~{mx[1]:.0%}) · 5% 넘게 더 {b_[2]:4.0%} · 10% 넘게 더 {b_[3]:4.0%}")
+pd.DataFrame(levels).round(4).to_csv(os.path.join(OUT, "prob_levels.csv"), index=False)
+
 json.dump(dict(asof=str(now.date()), price=last, today_low=today_low, cycle_low=cyc_low, realized_price=RP, realized_date=str(RP_date.date()),
                ath_close=ath_close, ath_high=ath_hi, ma200=ma200, ma200w=ma200w, sigma60=float(sig60.iloc[-1]),
                quantiles={str(k): v for k, v in Q.items()}, buckets=bk, lenses={k: [round(x) for x in v] for k, v in lenses.items()}, families={k: [round(x) for x in v] for k, v in fam.items()}),
