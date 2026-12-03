@@ -202,8 +202,9 @@ for nm, sd in (("점 폭 ±3%", 0.03), ("점 폭 ±8%", 0.08)):
     cc = mix(list(fam.values()), sd); P(f"    {nm}: 중앙 {q(cc,0.5):,.0f}")
 for k in fam:
     cc = mix([v for kk, v in fam.items() if kk != k]); P(f"    '{k[:2]}' 갈래 제외: 중앙 {q(cc,0.5):,.0f}")
-RP2 = RP * 0.985; lensA2 = [v * RP2 for v in A.values()]; E2 = lensE.copy(); E2[0] = 0.88 * RP2
-cc = mix([lensA2 + lensD, lensB, E2 + lensC]); P(f"    실현가격이 바닥까지 1.5% 더 내려간다고 보면: 중앙 {q(cc,0.5):,.0f}")
+for f_ in (0.985, 0.96, 0.92):     # 과거 첫 투매 → 바닥 사이 실현가격 변화: 2018 −4%, 2015 −7%, 2022 −13%
+    RP2 = RP * f_; lensA2 = [v * RP2 for v in A.values()]; E2 = lensE.copy(); E2[0] = 0.88 * RP2
+    cc = mix([lensA2 + lensD, lensB, E2 + lensC]); P(f"    실현가격이 바닥까지 {1-f_:.1%} 더 내려간다고 보면: 중앙 {q(cc,0.5):,.0f} (50% {q(cc,0.25):,.0f}~{q(cc,0.75):,.0f})")
 lenses = five
 
 json.dump(dict(asof=str(now.date()), price=last, today_low=today_low, cycle_low=cyc_low, realized_price=RP, realized_date=str(RP_date.date()),
