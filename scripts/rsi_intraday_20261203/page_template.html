@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSI만 보면 무적인가</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=Nanum+Myeongjo:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* 배치: 한 줄 읽기 단(약 40em), 도표는 흰 카드. 색은 자료에만 쓴다: 파랑 = 숏 신호, 주황 = 롱 신호. */
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --ink: #15181c;
+  --ink-2: #5a626d;
+  --rule: #e2e5e9;
+  --axis: #c2c6cc;
+  --accent: #0f4a96;
+  --short: #257de0;
+  --long: #f47230;
+  --neutral: #a3a9b1;
+  --font-display: "Nanum Myeongjo", "AppleMyungjo", "Batang", serif;
+  --font-body: "IBM Plex Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0b0c0e; --surface: #191919; --ink: #eceef0; --ink-2: #9ca2ab; --rule: #2e3136; --axis: #474b52;
+    --accent: #84b9f3; --short: #338ced; --long: #e76624; --neutral: #6b7078;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0c0e; --surface: #191919; --ink: #eceef0; --ink-2: #9ca2ab; --rule: #2e3136; --axis: #474b52;
+  --accent: #84b9f3; --short: #338ced; --long: #e76624; --neutral: #6b7078;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.75; word-break: keep-all; overflow-wrap: anywhere; }
+main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; display: flex; flex-direction: column; gap: 2.75rem; }
+header { display: flex; flex-direction: column; gap: .75rem; }
+.eyebrow { font-size: .8125rem; color: var(--ink-2); letter-spacing: .02em; }
+h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(1.9rem, 6vw, 2.6rem); line-height: 1.25; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-weight: 700; font-size: 1.45rem; line-height: 1.35; margin: 0; text-wrap: balance; }
+h3 { font-size: 1.0625rem; font-weight: 600; margin: 0; line-height: 1.5; }
+p { margin: 0; }
+.lede { font-size: 1.0625rem; color: var(--ink-2); }
+section { display: flex; flex-direction: column; gap: 1.1rem; }
+.answer { border-left: 3px solid var(--accent); padding: .25rem 0 .25rem 1.1rem; display: flex; flex-direction: column; gap: .8rem; }
+.answer strong, p strong, li strong { font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .75rem; }
+.tile { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: .9rem 1rem; display: flex; flex-direction: column; gap: .25rem; }
+.tile .v { font-size: 1.75rem; font-weight: 600; line-height: 1.2; }
+.tile .l { font-size: .875rem; line-height: 1.5; }
+.tile .s { font-size: .78rem; color: var(--ink-2); line-height: 1.45; }
+ul, ol { margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: .55rem; }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 1rem 1rem .85rem; display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+figcaption { display: flex; flex-direction: column; gap: .15rem; }
+figcaption .t { font-weight: 600; font-size: .98rem; line-height: 1.45; }
+figcaption .d { font-size: .8125rem; color: var(--ink-2); line-height: 1.5; }
+.legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .8125rem; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: .4rem; }
+.sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.sw.line { width: 14px; height: 2px; border-radius: 1px; }
+.sw.ring { background: transparent; border: 2px solid var(--ink-2); }
+.plot { position: relative; width: 100%; }
+.plot svg { display: block; width: 100%; overflow: visible; }
+.plot text { font-family: var(--font-body); font-size: 11px; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+.plot text.strong { fill: var(--ink); font-weight: 500; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: .45rem .6rem; font-size: .78rem; line-height: 1.5; min-width: 8rem; max-width: 15rem; box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none; z-index: 2; }
+.tip .tt { color: var(--ink-2); margin-bottom: .15rem; }
+.tip .row { display: flex; justify-content: space-between; gap: .9rem; }
+.tip .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip .row span { color: var(--ink-2); display: inline-flex; align-items: center; gap: .35rem; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .9rem; }
+details { font-size: .8125rem; color: var(--ink-2); }
+details summary { cursor: pointer; width: fit-content; padding: .1rem 0; }
+details summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .84rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+th, td { padding: .42rem .55rem; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 9.5rem; }
+thead th { font-weight: 600; color: var(--ink-2); font-size: .78rem; border-bottom: 1px solid var(--axis); }
+thead tr.grp th { border-bottom: none; padding-bottom: 0; }
+td.neg { color: var(--ink); }
+td .chip { display: inline-block; font-size: .72rem; padding: 0 .4rem; border: 1px solid var(--axis); border-radius: 999px; margin-left: .3rem; color: var(--ink-2); }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: .4rem .6rem; }
+.note { font-size: .875rem; color: var(--ink-2); }
+footer { font-size: .8125rem; color: var(--ink-2); border-top: 1px solid var(--rule); padding-top: 1rem; display: flex; flex-direction: column; gap: .4rem; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .85em; background: var(--rule); padding: .05em .3em; border-radius: 3px; }
+@media (prefers-reduced-motion: no-preference) { .tip { transition: opacity .08s; } }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">SOXL 분봉 검증 · 2026년 12월 3일</div>
+  <h1>RSI만 보고 매매하면 무적인가</h1>
+  <p class="lede">RSI 75 이상에서 숏, 20 근처에서 롱. 차트로 보면 거의 다 맞는 것 같은 이 규칙을 SOXL 60분봉 2년 11개월 치와 15·30분봉 최근 60거래일 치에 그대로 적용해 보았습니다.</p>
+</header>
+
+<section aria-label="결론">
+  <div class="answer">
+    <p><strong>무적이 아니었습니다.</strong> 60분봉에서 RSI 75 숏 신호는 165번 나왔고, 진입 뒤 −3%보다 +3%에 먼저 닿은 비율은 44%였습니다. 수수료를 빼면 거래당 평균 −0.7%입니다. 청산 방법을 8가지로 바꿔도 숏은 전부 손실이었습니다.</p>
+    <p>RSI 25 롱은 손절 없이 RSI가 50으로 돌아올 때까지 버틴 경우에만 이익이었습니다(승률 62%, 거래당 +1.4%). 그 대신 보유 중 −42%까지 밀린 거래가 있었고, 최근 60거래일의 15·30분봉에서는 같은 방법이 거래당 −2%대 손실이었습니다.</p>
+    <p>차트에서 맞아 보이는 까닭은 따로 있습니다. 신호 뒤 16봉 안에 유리한 쪽으로 2% 넘게 움직인 적이 있는 경우가 67~78%입니다. 그런데 불리한 쪽으로 2% 넘게 움직인 적이 있는 경우도 68~77%로 같습니다. 지나간 차트에서는 앞의 것만 눈에 들어옵니다.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile"><div class="v">44%</div><div class="l">RSI 75 숏이 −3%보다 +3%에 먼저 닿은 비율</div><div class="s">60분봉 130거래</div></div>
+    <div class="tile"><div class="v">56 / 60</div><div class="l">숏 설정 60가지 가운데 손실로 끝난 것</div><div class="s">RSI 길이 · 기준값 · 청산 방법 조합</div></div>
+    <div class="tile"><div class="v">+5.9%</div><div class="l">숏 신호가 뜬 뒤 값이 더 오른 폭의 중앙값</div><div class="s">열 번에 한 번은 +16.7% 이상</div></div>
+    <div class="tile"><div class="v">0.003</div><div class="l">RSI 값과 이후 8봉 수익률의 상관계수</div><div class="s">0이면 아무 관계 없음</div></div>
+  </div>
+</section>
+
+<section>
+  <h2>무엇을 어떻게 시험했나</h2>
+  <ul>
+    <li><strong>자료.</strong> Yahoo Finance의 SOXL 분봉입니다. 프리장(미 동부 04:00~09:30), 정규장, 애프터장(~20:00)이 들어 있습니다. 60분봉은 2024-01-08부터 2026-12-03까지 730거래일 12,109봉이고, 15·30분봉은 제공 한도 때문에 2026-09-10 이후 60거래일뿐입니다.</li>
+    <li><strong>토스 차트와 다른 점.</strong> 토스 데이장(미 동부 20:00~04:00)은 이 자료에 없습니다. 토스 서버에서 시세를 직접 받는 길이 막혀 Yahoo 자료를 썼습니다. 이 공백이 결론을 바꾸는지는 맨 아래 한계에서 따로 점검했습니다.</li>
+    <li><strong>진입.</strong> RSI(14, 와일더 방식)가 75 이상으로 올라선 봉이 끝나면 다음 봉 시가에 숏, 25 이하로 내려선 봉이 끝나면 다음 봉 시가에 롱입니다. 20 근처를 25로 잡았고 20과 15도 따로 보았습니다. 한 번에 한 포지션만 듭니다.</li>
+    <li><strong>청산.</strong> 주인님 규칙에는 언제 파는지가 없습니다. 그래서 8가지를 모두 시험했습니다. 결과는 여기서 갈립니다.</li>
+    <li><strong>비용.</strong> 왕복 0.25%를 뺐습니다(수수료 0.1% 두 번과 호가 차이). 숏은 SOXL을 그대로 공매도한 것으로 계산했습니다.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>신호 뒤 방향은 동전 던지기였다</h2>
+  <p>규칙이 맞으려면 RSI가 높았던 봉 뒤에는 값이 내리고, 낮았던 봉 뒤에는 올라야 합니다. 60분봉 12,109개를 그때의 RSI 값으로 나누어 이후 8봉의 수익률을 보았습니다.</p>
+  <figure>
+    <figcaption><div class="t">RSI가 높았던 봉 뒤에도 값은 내리지 않았다</div><div class="d">60분봉, 그때의 RSI 구간별 이후 8봉 평균 수익률(%). 가는 선은 95% 오차 범위.</div></figcaption>
+    <div class="legend"><span><i class="sw" style="background:var(--long)"></i>롱을 치는 구간</span><span><i class="sw" style="background:var(--short)"></i>숏을 치는 구간</span><span><i class="sw" style="background:var(--neutral)"></i>그 밖</span></div>
+    <div class="plot" id="c-buckets"></div>
+    <details><summary>표로 보기</summary><div class="scroll" id="t-buckets"></div></details>
+  </figure>
+  <p>RSI가 70~80이던 봉 1,148개 뒤에는 58%가 올랐고 평균 +0.25%였습니다. 80 이상이던 231개 뒤에도 57%가 올랐습니다. 과열이라 내린 것이 아니라 오르던 것이 계속 올랐습니다. RSI 20~30이던 753개 뒤에는 오른 경우가 50.5%, 평균 −0.38%입니다. 20 미만이던 117개만 63%가 올랐는데, 표본이 적어 오차 범위가 ±3.9%포인트입니다.</p>
+  <div class="card scroll" id="t-event"></div>
+  <p class="note">신호가 뜬 봉의 종가에서 잰 값입니다. 유리한 방향은 숏이면 하락, 롱이면 상승입니다.</p>
+</section>
+
+<section>
+  <h2>언제 파는지를 정하면 결과가 이렇게 갈린다</h2>
+  <div class="card scroll" id="t-bt60"></div>
+  <p class="note">60분봉, 2024-01-08 ~ 2026-12-03. 거래당은 비용을 뺀 평균 수익률, 누적은 매번 전액을 넣었을 때의 결과입니다. 같은 기간 SOXL을 그냥 들고 있었다면 +86%였습니다.</p>
+  <p>숏은 8가지 모두 손실입니다. 익절과 손절을 ±3%로 똑같이 두면 승률이 숏 44%, 롱 47%로, 어느 쪽에 먼저 닿는지는 반반에도 못 미쳤습니다. 비용을 0으로 놓아도 거래당 −0.43%와 −0.18%이므로 수수료 탓이 아닙니다.</p>
+  <h3>승률을 높이는 방법은 하나뿐이고, 그 값이 비싸다</h3>
+  <p>익절은 짧게 잡고 손절은 하지 않는 것입니다. 롱에서 +1%에 익절하고 손절 없이 버티면 83번을 모두 이깁니다. 그 가운데 한 거래는 −63%까지 밀렸다가 832봉(약 49거래일) 만에 돌아왔습니다. 숏에서 +3% 익절에 손절 없이 버티면 31번 중 30번을 이깁니다. 남은 한 번이 2025년 6월 3일 18.15달러에 들어간 숏이고, 값은 이듬해 6월 302달러까지 올랐습니다. 원금의 15배 손실이니 계좌는 그 전에 청산됩니다.</p>
+  <figure>
+    <figcaption><div class="t">승률이 높다고 돈이 남지 않는다</div><div class="d">60분봉에서 시험한 청산 방법 28가지. 가로는 승률, 세로는 비용을 뺀 거래당 평균 수익률(%).</div></figcaption>
+    <div class="legend"><span><i class="sw" style="background:var(--short)"></i>숏(RSI 75 이상)</span><span><i class="sw" style="background:var(--long)"></i>롱(RSI 25 이하)</span><span><i class="sw ring"></i>보유 중 원금 전액 이상 손실</span></div>
+    <div class="plot" id="c-scatter"></div>
+    <details><summary>표로 보기</summary><div class="scroll" id="t-scatter"></div></details>
+  </figure>
+  <h3>15분봉과 30분봉, 최근 60거래일</h3>
+  <div class="card scroll" id="t-bt15"></div>
+  <p class="note">2026-09-10 ~ 12-03. 이 기간 SOXL은 115달러에서 169달러까지 올랐다가 24.6달러까지 내렸고, 지금은 47달러 안팎입니다. 신호가 적어(숏 8~35번, 롱 14~45번) 숫자 하나하나는 흔들리지만, 이익으로 끝난 칸은 손절 없이 버틴 숏 두 칸뿐이고, 그 30분봉 숏도 보유 중 −50%까지 밀렸습니다.</p>
+</section>
+
+<section>
+  <h2>그런데 왜 차트에서는 다 맞아 보일까</h2>
+  <h3>1. 유리한 움직임은 거의 항상 있다. 불리한 움직임도 그렇다</h3>
+  <div class="card scroll" id="t-visual"></div>
+  <p>SOXL은 60분봉 한 개의 표준편차가 1.9%입니다. 16봉이면 어느 쪽으로든 2~3%는 다녀옵니다. 차트를 돌아볼 때 눈은 신호 뒤에 생긴 유리한 꼬리를 찾아내고, 그것을 맞았다고 셉니다. 실전에서는 그 꼬리가 먼저 오는지 불리한 꼬리가 먼저 오는지에 돈이 걸립니다.</p>
+  <h3>2. RSI의 꼭대기는 지나고 나서야 꼭대기다</h3>
+  <p>지나간 차트에서 값의 고점은 거의 언제나 RSI의 고점입니다. RSI가 가격으로 만든 숫자이기 때문에 당연한 일입니다. 거꾸로는 성립하지 않습니다. RSI가 75를 넘은 봉은 고점 하나가 아니라 오르는 길 내내 나옵니다.</p>
+  <figure>
+    <figcaption><div class="t">숏 신호가 14번 뜨는 동안 값은 106달러에서 144달러로</div><div class="d">15분봉, 2026-09-15 ~ 09-22. 점은 RSI가 75 이상으로 올라선 봉.</div></figcaption>
+    <div class="plot" id="c-ex-short"></div>
+    <details><summary>표로 보기</summary><div class="scroll" id="t-ex-short"></div></details>
+  </figure>
+  <p>60분봉 전체로 보면, 숏 신호가 처음 뜬 뒤 RSI가 50으로 식을 때까지 값이 더 오른 폭의 중앙값이 +5.9%입니다. 넷 중 하나는 +10% 넘게 더 올랐습니다. 롱 쪽도 같습니다. 신호 뒤 더 내린 폭의 중앙값이 −5.8%이고, 셋 중 하나는 −10% 넘게 더 내렸습니다.</p>
+  <div class="pair">
+    <figure>
+      <figcaption><div class="t">숏 신호 뒤 더 오른 폭</div><div class="d">60분봉 76번, 비율(%). 중앙값 +5.9%, 최대 +39%.</div></figcaption>
+      <div class="plot" id="c-hist-short"></div>
+      <details><summary>표로 보기</summary><div class="scroll" id="t-hist-short"></div></details>
+    </figure>
+    <figure>
+      <figcaption><div class="t">롱 신호 뒤 더 내린 폭</div><div class="d">60분봉 65번, 비율(%). 중앙값 −5.8%, 최대 −42%.</div></figcaption>
+      <div class="plot" id="c-hist-long"></div>
+      <details><summary>표로 보기</summary><div class="scroll" id="t-hist-long"></div></details>
+    </figure>
+  </div>
+  <h3>3. RSI가 돌아오는 것과 값이 돌아오는 것은 다르다</h3>
+  <p>RSI는 0과 100 사이에 갇혀 있어 언젠가는 반드시 가운데로 돌아옵니다. 값은 그럴 의무가 없습니다. 값이 옆으로만 가도, 조금씩 오르기만 해도 RSI는 내려옵니다. 60분봉의 숏 신호 76번에서 RSI는 76번 모두 50으로 돌아왔지만, 그때 값이 신호 때보다 낮았던 경우는 54%였습니다.</p>
+  <h3>4. 떨어지는 칼날에서는 신호가 연달아 나온다</h3>
+  <figure>
+    <figcaption><div class="t">롱 신호가 17번 뜨는 동안 값은 91달러에서 45달러로</div><div class="d">15분봉, 2026-10-28 ~ 11-06. 점은 RSI가 25 이하로 내려선 봉.</div></figcaption>
+    <div class="plot" id="c-ex-long"></div>
+    <details><summary>표로 보기</summary><div class="scroll" id="t-ex-long"></div></details>
+  </figure>
+  <p>10월 7일부터 11월 25일까지의 하락 구간에서 15분봉 롱 신호는 39번 나왔습니다. 신호 뒤 이틀 안의 최저가는 중앙값으로 −10.5%였고, 이틀 뒤에 값이 더 높았던 경우는 41%입니다. 11월 5일 새벽 60.11달러에서 뜬 신호 뒤에는 40.45달러(−33%)까지, 11월 20일 새벽 40.92달러 신호 뒤에는 29.82달러(−27%)까지 내렸습니다.</p>
+</section>
+
+<section>
+  <h2>이론으로는 왜 안 되는가</h2>
+  <ul>
+    <li><strong>RSI 75는 천장이 가깝다는 뜻이 아니다.</strong> RSI는 최근 14봉 동안 오른 폭을 오르내린 폭 전체로 나눈 값입니다. 75는 최근 움직임의 4분의 3이 상승이었다는 말이고, 앞으로의 일은 담겨 있지 않습니다. 추세가 이어지면 값은 계속 가고 RSI는 75~90에 머뭅니다.</li>
+    <li><strong>RSI에는 가격에 없는 정보가 없다.</strong> 누구나 같은 숫자를 봅니다. 이것만으로 거의 다 이길 수 있다면 비용이 0에 가까운 기관이 먼저 가져가고, 그렇게 가져가는 순간 그 움직임은 사라집니다.</li>
+    <li><strong>SOXL 값은 SOXL 차트가 정하지 않는다.</strong> SOXL은 반도체 지수의 하루 수익률 3배를 따라가도록 차익거래로 묶여 있습니다. SOXL의 RSI가 75라는 것은 엔비디아와 브로드컴 같은 종목이 최근 계속 올랐다는 말일 뿐이고, 그 종목들이 내려야 할 이유는 되지 않습니다.</li>
+    <li><strong>큰 움직임은 몰려서 온다.</strong> RSI가 극단에 닿는 때가 바로 변동성이 커진 때입니다. 이 기간 727거래일 가운데 하루에 10% 넘게 움직인 날이 116일, 20% 넘게 움직인 날이 20일입니다. 하루 최대 상승은 +54.8%(2025-04-09), 최대 하락은 −38.7%(2026-11-05)였습니다.</li>
+    <li><strong>3배 상품은 장 막판에 그날 방향으로 더 산다.</strong> 레버리지 ETF는 3배를 맞추려고 매일 마감 무렵 오른 날은 더 사고 내린 날은 더 팝니다. 추세가 강한 날의 막판 쏠림을 키우는 구조입니다(Cheng·Madhavan 2009, Baltussen 외 2021). 지수 전체에서도 장 초반 방향이 막판까지 이어지는 경향이 보고되어 있습니다(Gao 외 2018).</li>
+    <li><strong>자주 조금 벌고 드물게 크게 잃는다.</strong> 추세를 거스르는 매매의 손익 구조입니다. 승률은 높게 나오고 계좌는 한두 번의 손실로 정해집니다.</li>
+    <li><strong>손절선은 약속이 아니다.</strong> ±3% 손절 73번 가운데 7번은 값이 손절선을 건너뛰어 열려 평균 −4.9%에 체결되었습니다. 데이장과 주말 사이의 공백에서는 더 벌어집니다.</li>
+  </ul>
+  <p class="note">기술적 매매 규칙의 초과 수익은 거래 비용과 여러 규칙을 시험한 효과를 감안하면 대부분 사라진다는 것이 학계의 오랜 결과입니다(Sullivan·Timmermann·White 1999, Bajgrowicz·Scaillet 2012).</p>
+</section>
+
+<section>
+  <h2>그러면 RSI는 쓸모가 없는가</h2>
+  <p>단독 신호로는 근거가 없고, 조건을 붙이면 달라집니다. 숏 신호를 전일 일봉이 20일선 위였던 날과 아래였던 날로 나누면 차이가 뚜렷합니다.</p>
+  <div class="card scroll" id="t-regime"></div>
+  <p>RSI 75 숏의 손실은 거의 모두 상승 추세를 거스른 거래에서 나왔습니다. 하락 추세에서 반등을 파는 숏은 이익이었지만 34~40번뿐이라 아직 우연과 구분되지 않습니다. 롱은 추세에 따른 차이가 뚜렷하지 않았습니다.</p>
+  <p>설정을 바꾸면 나아질까 하여 RSI 길이 4가지, 기준값 4가지, 청산 방법 4가지를 모두 돌렸습니다.</p>
+  <figure>
+    <figcaption><div class="t">설정을 바꿔도 숏은 60가지 중 56가지가 손실</div><div class="d">60분봉, 설정 하나가 점 하나. 가로는 비용을 뺀 거래당 평균 수익률(%). 거래 10번 미만은 뺐습니다.</div></figcaption>
+    <div class="legend"><span><i class="sw" style="background:var(--short)"></i>숏</span><span><i class="sw" style="background:var(--long)"></i>롱</span></div>
+    <div class="plot" id="c-strip"></div>
+    <details><summary>표로 보기</summary><div class="scroll" id="t-strip"></div></details>
+  </figure>
+  <p>롱은 59가지 가운데 19가지가 이익이었습니다. 오른쪽 끝의 점들은 RSI 15~20 이하의 깊은 투매에서 사서 손절 없이 버틴 경우입니다. 숫자는 좋지만 거래가 10~28번뿐이고, 보유 중 −30%대 평가손을 견뎌야 했습니다. 같은 보유 기간으로 아무 때나 산 경우와 견주면 상위 15% 수준이라, 실력인지 운인지 가릴 만큼의 차이가 아닙니다.</p>
+  <div class="pair">
+    <figure>
+      <figcaption><div class="t">RSI 50 복귀 때 청산, 손절 없음</div><div class="d">누적 수익률(%), 60분봉.</div></figcaption>
+      <div class="legend"><span><i class="sw line" style="background:var(--short)"></i>숏</span><span><i class="sw line" style="background:var(--long)"></i>롱</span></div>
+      <div class="plot" id="c-eq-a"></div>
+      <details><summary>표로 보기</summary><div class="scroll" id="t-eq-a"></div></details>
+    </figure>
+    <figure>
+      <figcaption><div class="t">+3% 익절 / −3% 손절</div><div class="d">누적 수익률(%), 60분봉.</div></figcaption>
+      <div class="legend"><span><i class="sw line" style="background:var(--short)"></i>숏</span><span><i class="sw line" style="background:var(--long)"></i>롱</span></div>
+      <div class="plot" id="c-eq-d"></div>
+      <details><summary>표로 보기</summary><div class="scroll" id="t-eq-d"></div></details>
+    </figure>
+  </div>
+  <p>같은 방법도 시기에 따라 뒤집힙니다. 손절 없는 롱은 2025년 하반기에 +71%였고 2025년 상반기에는 −30%였습니다. 손절 없는 숏은 SOXL이 6배가 된 2026년 상반기에 −48%였습니다.</p>
+</section>
+
+<section>
+  <h2>이 검증의 한계</h2>
+  <ul>
+    <li><strong>데이장이 빠져 있습니다.</strong> 미 동부 20:00~04:00 구간을 무작위 경로로 메운 가상 24시간 차트 40개로 다시 돌려 보았습니다. 60분봉 숏은 세 가지 청산 방법 모두 40개 전부에서 손실이었습니다. 손절 없는 롱은 40개 중 9개에서만 이익이었습니다(중앙값 −0.2%). 숏 쪽 결론은 공백과 무관하고, 롱 쪽 이익은 차트를 어떻게 구성하느냐에 따라 사라질 만큼 약합니다. 가상 경로는 실제 데이장 시세가 아닙니다.</li>
+    <li><strong>15분봉과 30분봉은 60거래일뿐입니다.</strong> 그사이 SOXL은 −61%였습니다. 다른 국면에서는 숫자가 달라질 수 있습니다.</li>
+    <li><strong>확장 시간대의 꼬리 291개를 잘랐습니다.</strong> 거래가 얇은 시간에 시세와 동떨어지게 찍힌 고가와 저가가 익절과 손절을 잘못 건드리지 않게 한 조치입니다. RSI 계산에 쓰는 종가는 그대로입니다.</li>
+    <li><strong>체결 가정.</strong> 다음 봉 시가에 체결되고, 한 봉 안에서 익절과 손절에 모두 닿으면 손절이 먼저라고 보았습니다.</li>
+    <li><strong>숏은 SOXL 공매도로 계산했습니다.</strong> 실제로 SOXS를 사신다면 며칠 안쪽 보유는 비슷하고, 길게 들수록 SOXS 쪽이 불리합니다.</li>
+    <li><strong>2년 11개월은 한 사이클입니다.</strong> 이 기간에 없던 종류의 장이 오면 결과는 달라집니다.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>주인님께 드리는 말씀</h2>
+  <ul>
+    <li>보실 숫자는 승률이 아니라 거래당 기대값과 가장 나빴던 한 번입니다. 승률 97%인 방법이 계좌를 비웠습니다.</li>
+    <li>RSI를 쓰신다면 들어가기 전에 청산, 손절, 수량 세 가지를 먼저 적어 두셔야 합니다. 이번 시험에서 결과를 가른 것은 진입이 아니라 이 셋이었습니다.</li>
+    <li>신호는 일봉 추세와 같은 방향일 때만 받으시는 편이 낫습니다. 상승 추세의 RSI 75 숏이 손실의 대부분이었습니다.</li>
+    <li>새 규칙은 모의 장부에 50건 넘게 쌓인 다음 실전에 올리시기를 권합니다. 저장소의 <code>scripts/paper.py</code>가 그 용도입니다.</li>
+  </ul>
+</section>
+
+<footer>
+  <div>자료와 계산 코드는 저장소 <code>scripts/rsi_intraday_20261203/</code>에 있습니다. <code>run_all.py</code>를 돌리면 이 페이지의 모든 숫자가 다시 나옵니다.</div>
+  <div>참고 문헌: Wilder (1978) New Concepts in Technical Trading Systems · Cheng &amp; Madhavan (2009) The Dynamics of Leveraged and Inverse Exchange-Traded Funds · Gao, Han, Li &amp; Zhou (2018) Market Intraday Momentum · Baltussen, Da, Lammers &amp; Martens (2021) Hedging Demand and Market Intraday Momentum · Sullivan, Timmermann &amp; White (1999) Data-Snooping, Technical Trading Rule Performance, and the Bootstrap · Bajgrowicz &amp; Scaillet (2012) Technical Trading Revisited</div>
+  <div>이 글은 과거 자료의 검증 결과이며 앞으로의 수익을 보장하지 않습니다.</div>
+</footer>
+
+</main>
+
+<script>
+const D = /*__PAYLOAD__*/null;
+const NS = "http://www.w3.org/2000/svg";
+const S = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const H = (tag, cls, text, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; };
+const css = (name) => `var(--${name})`;
+const sgn = (v, d = 1) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+const sideName = { short: "숏", long: "롱" };
+function ticks(min, max, n) {
+  const step0 = (max - min) / n, mag = Math.pow(10, Math.floor(Math.log10(step0))), norm = step0 / mag;
+  const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag, out = [];
+  for (let v = Math.ceil(min / step - 1e-9) * step; v <= max + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+const lin = (d0, d1, r0, r1) => (v) => r0 + (v - d0) / (d1 - d0) * (r1 - r0);
+
+/* 말풍선: 값이 먼저, 이름은 뒤. 모든 글자는 textContent로 넣는다. */
+function tipFor(plot) {
+  const tip = H("div", "tip", null, plot);
+  return {
+    show(px, py, title, rows) {
+      tip.textContent = "";
+      if (title) H("div", "tt", title, tip);
+      rows.forEach((r) => { const row = H("div", "row", null, tip); const s = H("span", null, null, row); if (r.color) { const k = H("i", "sw line", null, s); k.style.background = r.color; } s.appendChild(document.createTextNode(r.label)); H("b", null, r.value, row); });
+      tip.style.display = "block";
+      const w = tip.offsetWidth, h = tip.offsetHeight, W = plot.clientWidth;
+      let x = px + 12; if (x + w > W) x = px - w - 12; if (x < 0) x = 0;
+      let y = py - h - 10; if (y < 0) y = py + 14;
+      tip.style.left = x + "px"; tip.style.top = y + "px";
+    },
+    hide() { tip.style.display = "none"; },
+  };
+}
+function mount(id, draw) {
+  const plot = document.getElementById(id); if (!plot) return;
+  let last = 0;
+  const run = () => { const w = Math.round(plot.clientWidth); if (!w || w === last) return; last = w; plot.textContent = ""; draw(plot, w); };
+  run();
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(run)).observe(plot);
+}
+function table(id, head, rows) {
+  const host = document.getElementById(id); if (!host) return;
+  const t = H("table", null, null, host), th = H("tr", null, null, H("thead", null, null, t));
+  head.forEach((h) => H("th", null, h, th));
+  const tb = H("tbody", null, null, t);
+  rows.forEach((r) => { const tr = H("tr", null, null, tb); r.forEach((c) => H("td", null, String(c), tr)); });
+}
+function yAxis(svg, tk, y, x0, x1, fmt) {
+  tk.forEach((v) => { S("line", { x1: x0, x2: x1, y1: y(v), y2: y(v), stroke: css("rule"), "stroke-width": 1 }, svg); const t = S("text", { x: x0 - 6, y: y(v) + 4, "text-anchor": "end" }, svg); t.textContent = fmt(v); });
+}
+/* 기준선에서 자라는 막대: 끝만 4px 둥글게 */
+function barPath(x, w, y0, y1) {
+  const r = Math.min(4, w / 2, Math.abs(y1 - y0)), up = y1 < y0, d = up ? 1 : -1;
+  return `M${x},${y0} L${x},${y1 + d * r} Q${x},${y1} ${x + r},${y1} L${x + w - r},${y1} Q${x + w},${y1} ${x + w},${y1 + d * r} L${x + w},${y0} Z`;
+}
+
+/* ── RSI 구간별 이후 수익률 ── */
+mount("c-buckets", (plot, W) => {
+  const b = D.buckets, Hh = 270, ml = 38, mr = 8, mt = 10, mb = 40;
+  const svg = S("svg", { viewBox: `0 0 ${W} ${Hh}`, height: Hh, role: "img", "aria-label": "RSI 구간별 이후 8봉 평균 수익률 막대 도표" }, plot);
+  const lo = Math.min(...b.map((d) => d.mean - d.ci)), hi = Math.max(...b.map((d) => d.mean + d.ci));
+  const tk = ticks(Math.floor(lo), Math.ceil(hi), 5), y = lin(lo - 1.1, hi + 1.1, Hh - mb, mt);
+  yAxis(svg, tk, y, ml, W - mr, (v) => sgn(v, 0));
+  S("line", { x1: ml, x2: W - mr, y1: y(0), y2: y(0), stroke: css("axis"), "stroke-width": 1 }, svg);
+  const band = (W - ml - mr) / b.length, bw = Math.min(24, band * 0.55), tip = tipFor(plot);
+  b.forEach((d, i) => {
+    const cx = ml + band * (i + 0.5), col = d.hi <= 30 ? css("long") : d.lo >= 70 ? css("short") : css("neutral");
+    const bar = S("path", { d: barPath(cx - bw / 2, bw, y(0), y(d.mean)), fill: col }, svg);
+    S("line", { x1: cx, x2: cx, y1: y(d.mean - d.ci), y2: y(d.mean + d.ci), stroke: css("ink-2"), "stroke-width": 1 }, svg);
+    const lab = S("text", { x: cx, y: d.mean >= 0 ? y(d.mean + d.ci) - 5 : y(d.mean - d.ci) + 13, "text-anchor": "middle", class: "strong" }, svg); lab.textContent = sgn(d.mean, 2);
+    const name = d.lo === 0 ? "20 미만" : d.hi === 100 ? "80 이상" : `${d.lo}~${d.hi}`;
+    const xl = S("text", { x: cx, y: Hh - mb + 16, "text-anchor": "middle" }, svg); xl.textContent = band >= 50 ? name : d.lo === 0 ? "<20" : d.hi === 100 ? "80+" : `${d.lo}~`;
+    const hit = S("rect", { x: cx - band / 2, y: mt, width: band, height: Hh - mt - mb, fill: "transparent", tabindex: 0, "aria-label": `RSI ${name}: 평균 ${sgn(d.mean, 2)}%` }, svg);
+    const on = () => { bar.setAttribute("opacity", ".8"); tip.show(cx, y(Math.max(d.mean + d.ci, 0)), `RSI ${name}`, [{ label: "이후 8봉 평균", value: sgn(d.mean, 2) + "%" }, { label: "오른 비율", value: d.up.toFixed(1) + "%" }, { label: "오차 범위", value: "±" + d.ci.toFixed(2) + "%p" }, { label: "봉 수", value: d.n.toLocaleString() }]); };
+    const off = () => { bar.removeAttribute("opacity"); tip.hide(); };
+    hit.addEventListener("pointermove", on); hit.addEventListener("pointerleave", off); hit.addEventListener("focus", on); hit.addEventListener("blur", off);
+  });
+  const xt = S("text", { x: (ml + W - mr) / 2, y: Hh - 6, "text-anchor": "middle" }, svg); xt.textContent = "그때의 RSI";
+});
+table("t-buckets", ["RSI 구간", "봉 수", "이후 8봉 평균", "오른 비율", "오차 범위"], D.buckets.map((d) => [d.lo === 0 ? "20 미만" : d.hi === 100 ? "80 이상" : `${d.lo}~${d.hi}`, d.n.toLocaleString(), sgn(d.mean, 2) + "%", d.up.toFixed(1) + "%", "±" + d.ci.toFixed(2) + "%p"]));
+
+/* ── 승률 대 기대값 ── */
+mount("c-scatter", (plot, W) => {
+  const p = D.scatter, Hh = 320, ml = 38, mr = 14, mt = 12, mb = 52;
+  const svg = S("svg", { viewBox: `0 0 ${W} ${Hh}`, height: Hh, role: "img", "aria-label": "청산 방법별 승률과 거래당 평균 수익률 산점도" }, plot);
+  const x = lin(20, 100, ml, W - mr), y = lin(-5.6, 5.6, Hh - mb, mt);
+  yAxis(svg, [-4, -2, 0, 2, 4], y, ml, W - mr, (v) => sgn(v, 0));
+  S("line", { x1: ml, x2: W - mr, y1: y(0), y2: y(0), stroke: css("axis"), "stroke-width": 1 }, svg);
+  [20, 40, 60, 80, 100].forEach((v) => { const t = S("text", { x: x(v), y: Hh - mb + 30, "text-anchor": v === 100 ? "end" : "middle" }, svg); t.textContent = v + "%"; });
+  const xt = S("text", { x: (ml + W - mr) / 2, y: Hh - 6, "text-anchor": "middle" }, svg); xt.textContent = "승률";
+  const dots = p.map((d) => {
+    const col = css(d.side), cx = x(d.win), cy = y(Math.max(-5.4, Math.min(5.4, d.exp)));
+    const c = S("circle", { cx, cy, r: 5, fill: d.ruin ? css("surface") : col, stroke: d.ruin ? col : css("surface"), "stroke-width": 2 }, svg);
+    return { d, cx, cy, c };
+  });
+  const wide = W >= 560;
+  const note = (d0, text, lx, ly) => { const q = dots.find((o) => o.d === d0); if (!q) return; S("line", { x1: q.cx, y1: q.cy + (ly < q.cy ? -7 : 7), x2: q.cx, y2: ly + (ly < q.cy ? 5 : -12), stroke: css("axis"), "stroke-width": 1 }, svg); const t = S("text", { x: lx, y: ly, "text-anchor": "end", class: "strong" }, svg); t.textContent = text; };
+  const pl = p.find((d) => d.side === "long" && d.win === 100), ps = p.find((d) => d.side === "short" && d.ruin && d.label.indexOf("+5%") === 0);
+  if (pl) note(pl, wide ? "롱 +1% 익절·손절 없음: 83전 83승" : "롱: 83전 83승", x(100) + 6, y(3.1));
+  if (ps) note(ps, wide ? "숏 +5% 익절·손절 없음: 승률 94%, 계좌 청산" : "숏: 승률 94%, 계좌 청산", x(ps.win) + 6, y(-5.4) + 14);
+  const tip = tipFor(plot), hit = S("rect", { x: ml, y: mt, width: W - ml - mr, height: Hh - mt - mb, fill: "transparent" }, svg);
+  let cur = null;
+  hit.addEventListener("pointermove", (e) => {
+    const r = svg.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = null, bd = 1e9; dots.forEach((o) => { const dd = Math.hypot(o.cx - px, o.cy - py); if (dd < bd) { bd = dd; best = o; } });
+    if (cur) cur.c.setAttribute("r", 5);
+    if (!best || bd > 40) { tip.hide(); cur = null; return; }
+    cur = best; best.c.setAttribute("r", 7);
+    tip.show(best.cx, best.cy, `${sideName[best.d.side]} · ${best.d.label}`, [{ label: "승률", value: best.d.win.toFixed(1) + "%" }, { label: "거래당 평균", value: sgn(best.d.exp, 2) + "%" }, { label: "거래 수", value: String(best.d.n) }].concat(best.d.ruin ? [{ label: "결과", value: "계좌 청산" }] : []));
+  });
+  hit.addEventListener("pointerleave", () => { if (cur) cur.c.setAttribute("r", 5); cur = null; tip.hide(); });
+});
+table("t-scatter", ["방향", "청산 방법", "거래 수", "승률", "거래당 평균", "비고"], D.scatter.map((d) => [sideName[d.side], d.label, d.n, d.win.toFixed(1) + "%", sgn(d.exp, 2) + "%", d.ruin ? "계좌 청산" : ""]));
+
+/* ── 사례 창: 가격과 RSI ── */
+function exChart(id, ex) {
+  const col = css(ex.side), n = ex.c.length, isShort = ex.side === "short";
+  mount(id, (plot, W) => {
+    const ml = 40, mr = 10, hp = 190, gap = 26, hr = 96, mt = 8, mb = 24, Hh = mt + hp + gap + hr + mb;
+    const svg = S("svg", { viewBox: `0 0 ${W} ${Hh}`, height: Hh, role: "img", "aria-label": "가격과 RSI, 진입 신호 표시" }, plot);
+    const x = lin(0, n - 1, ml, W - mr);
+    const pt = ticks(Math.min(...ex.c), Math.max(...ex.c), 4), pmin = Math.min(pt[0], Math.min(...ex.c)), pmax = Math.max(pt[pt.length - 1], Math.max(...ex.c));
+    const yp = lin(pmin, pmax, mt + hp, mt + 6), yr = lin(0, 100, mt + hp + gap + hr, mt + hp + gap);
+    yAxis(svg, pt, yp, ml, W - mr, (v) => String(v));
+    yAxis(svg, [0, 25, 50, 75, 100], yr, ml, W - mr, (v) => String(v));
+    const zone = isShort ? [ex.thr, 100] : [0, ex.thr];
+    S("rect", { x: ml, width: W - ml - mr, y: yr(zone[1]), height: yr(zone[0]) - yr(zone[1]), fill: col, opacity: 0.1 }, svg);
+    const t1 = S("text", { x: ml, y: mt + 4, class: "strong" }, svg); t1.textContent = "가격(달러)";
+    const t2 = S("text", { x: ml, y: mt + hp + gap - 7, class: "strong" }, svg); t2.textContent = "RSI(14)";
+    let prev = ""; ex.t.forEach((s, i) => { const day = s.slice(0, 5); if (day !== prev) { prev = day; const px = x(i); S("line", { x1: px, x2: px, y1: mt, y2: Hh - mb, stroke: css("rule"), "stroke-width": 1 }, svg); if (px < W - mr - 24) { const t = S("text", { x: px + 3, y: Hh - 8 }, svg); t.textContent = `${+day.slice(0, 2)}/${+day.slice(3)}`; } } });
+    const path = (arr, ys) => arr.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + ys(v).toFixed(1)).join("");
+    S("path", { d: path(ex.c, yp), fill: "none", stroke: css("ink"), "stroke-width": 1.6, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    S("path", { d: path(ex.r, yr), fill: "none", stroke: css("ink-2"), "stroke-width": 1.6, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    ex.sig.forEach((i) => { S("circle", { cx: x(i), cy: yp(ex.c[i]), r: 4.5, fill: col, stroke: css("surface"), "stroke-width": 2 }, svg); S("circle", { cx: x(i), cy: yr(ex.r[i]), r: 3.5, fill: col, stroke: css("surface"), "stroke-width": 1.5 }, svg); });
+    const first = ex.sig[0]; let ext = first; for (let i = first; i < n; i++) if (isShort ? ex.c[i] > ex.c[ext] : ex.c[i] < ex.c[ext]) ext = i;
+    const a = S("text", { x: x(first) + (isShort ? 8 : -8), y: yp(ex.c[first]) + (isShort ? 24 : 16), "text-anchor": isShort ? "start" : "end", class: "strong" }, svg); a.textContent = `첫 신호 ${ex.c[first].toFixed(2)}`;
+    const b = S("text", { x: Math.min(x(ext), W - mr - 4), y: yp(ex.c[ext]) + (isShort ? -8 : 15), "text-anchor": "end", class: "strong" }, svg); b.textContent = `${isShort ? "이후 최고" : "이후 최저"} ${ex.c[ext].toFixed(2)}`;
+    const cross = S("line", { y1: mt, y2: Hh - mb, stroke: css("axis"), "stroke-width": 1, visibility: "hidden" }, svg);
+    const d1 = S("circle", { r: 4, fill: css("ink"), stroke: css("surface"), "stroke-width": 2, visibility: "hidden" }, svg), d2 = S("circle", { r: 4, fill: css("ink-2"), stroke: css("surface"), "stroke-width": 2, visibility: "hidden" }, svg);
+    const tip = tipFor(plot), hit = S("rect", { x: ml, y: mt, width: W - ml - mr, height: Hh - mt - mb, fill: "transparent" }, svg);
+    hit.addEventListener("pointermove", (e) => {
+      const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round((e.clientX - r.left - ml) / (W - ml - mr) * (n - 1)))), px = x(i);
+      cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+      d1.setAttribute("cx", px); d1.setAttribute("cy", yp(ex.c[i])); d1.setAttribute("visibility", "visible");
+      d2.setAttribute("cx", px); d2.setAttribute("cy", yr(ex.r[i])); d2.setAttribute("visibility", "visible");
+      tip.show(px, yp(ex.c[i]), ex.t[i].replace("-", "월 ").replace(" ", "일 ") + " (미 동부)", [{ label: "가격", value: ex.c[i].toFixed(2) }, { label: "RSI", value: ex.r[i].toFixed(1) }].concat(ex.sig.includes(i) ? [{ label: "신호", value: isShort ? "숏 진입" : "롱 진입", color: col }] : []));
+    });
+    hit.addEventListener("pointerleave", () => { [cross, d1, d2].forEach((o) => o.setAttribute("visibility", "hidden")); tip.hide(); });
+  });
+}
+exChart("c-ex-short", D.ex_short); exChart("c-ex-long", D.ex_long);
+table("t-ex-short", ["신호 시각(미 동부)", "가격", "RSI"], D.ex_short.sig.map((i) => [D.ex_short.t[i], D.ex_short.c[i].toFixed(2), D.ex_short.r[i].toFixed(1)]));
+table("t-ex-long", ["신호 시각(미 동부)", "가격", "RSI"], D.ex_long.sig.map((i) => [D.ex_long.t[i], D.ex_long.c[i].toFixed(2), D.ex_long.r[i].toFixed(1)]));
+
+/* ── 신호 뒤 추가 진행폭 분포 ── */
+function histChart(id, hs, colName, signChar) {
+  const binName = (d) => (d.hi === 100 ? `${d.lo}% 이상` : `${d.lo}~${d.hi}%`);
+  mount(id, (plot, W) => {
+    const Hh = 210, ml = 30, mr = 6, mt = 18, mb = 38, b = hs.bins;
+    const svg = S("svg", { viewBox: `0 0 ${W} ${Hh}`, height: Hh, role: "img", "aria-label": "신호 뒤 추가 진행폭 분포" }, plot);
+    const top = Math.ceil(Math.max(...b.map((d) => d.share)) / 10) * 10, y = lin(0, top, Hh - mb, mt);
+    yAxis(svg, ticks(0, top, 3), y, ml, W - mr, (v) => String(v));
+    S("line", { x1: ml, x2: W - mr, y1: y(0), y2: y(0), stroke: css("axis"), "stroke-width": 1 }, svg);
+    const band = (W - ml - mr) / b.length, bw = Math.min(24, band * 0.6), tip = tipFor(plot);
+    b.forEach((d, i) => {
+      const cx = ml + band * (i + 0.5);
+      const bar = d.cnt ? S("path", { d: barPath(cx - bw / 2, bw, y(0), y(d.share)), fill: css(colName) }, svg) : null;
+      const v = S("text", { x: cx, y: y(d.share) - 5, "text-anchor": "middle", class: "strong" }, svg); v.textContent = d.share.toFixed(0);
+      const l = S("text", { x: cx - band / 2, y: Hh - mb + 15, "text-anchor": "middle" }, svg); l.textContent = String(d.lo);
+      const hit = S("rect", { x: cx - band / 2, y: mt, width: band, height: Hh - mt - mb, fill: "transparent", tabindex: 0, "aria-label": `${binName(d)}: ${d.share}%` }, svg);
+      const on = () => { if (bar) bar.setAttribute("opacity", ".8"); tip.show(cx, y(d.share), `${signChar}${binName(d)}`, [{ label: "비율", value: d.share.toFixed(1) + "%" }, { label: "횟수", value: `${d.cnt} / ${hs.n}` }]); };
+      const off = () => { if (bar) bar.removeAttribute("opacity"); tip.hide(); };
+      hit.addEventListener("pointermove", on); hit.addEventListener("pointerleave", off); hit.addEventListener("focus", on); hit.addEventListener("blur", off);
+    });
+    const xt = S("text", { x: (ml + W - mr) / 2, y: Hh - 6, "text-anchor": "middle" }, svg); xt.textContent = "신호 뒤 불리한 쪽으로 더 간 폭(%), 눈금은 구간의 시작값";
+  });
+  table("t-" + id.slice(2), ["더 간 폭", "횟수", "비율"], hs.bins.map((d) => [signChar + binName(d), d.cnt, d.share.toFixed(1) + "%"]));
+}
+histChart("c-hist-short", D.hist_short, "short", "+"); histChart("c-hist-long", D.hist_long, "long", "−");
+
+/* ── 매개변수 격자 ── */
+mount("c-strip", (plot, W) => {
+  const g = D.grid, Hh = 230, ml = 10, mr = 12, mt = 26, mb = 38, rowH = (Hh - mt - mb) / 2;
+  const svg = S("svg", { viewBox: `0 0 ${W} ${Hh}`, height: Hh, role: "img", "aria-label": "설정별 거래당 평균 수익률 점 도표" }, plot);
+  const x = lin(-4, 8, ml, W - mr);
+  [-4, -2, 0, 2, 4, 6, 8].forEach((v) => { S("line", { x1: x(v), x2: x(v), y1: mt, y2: Hh - mb, stroke: v === 0 ? css("axis") : css("rule"), "stroke-width": 1 }, svg); const t = S("text", { x: x(v), y: Hh - mb + 16, "text-anchor": "middle" }, svg); t.textContent = sgn(v, 0); });
+  const xt = S("text", { x: (ml + W - mr) / 2, y: Hh - 6, "text-anchor": "middle" }, svg); xt.textContent = "거래당 평균 수익률(%)";
+  const dots = [];
+  ["short", "long"].forEach((side, k) => {
+    const rows = g.filter((d) => d.side === side), neg = rows.filter((d) => d.exp < 0).length, cy0 = mt + rowH * (k + 0.5);
+    const lab = S("text", { x: ml + 2, y: mt + rowH * k + 12, class: "strong" }, svg); lab.textContent = `${sideName[side]} · ${rows.length}가지 중 ${neg}가지 손실`;
+    rows.forEach((d, i) => { const jit = (((i * 37) % 11) / 10 - 0.5) * (rowH - 42); const cx = x(d.exp), cy = cy0 + 11 + jit; const c = S("circle", { cx, cy, r: 4, fill: css(side), stroke: css("surface"), "stroke-width": 1.5 }, svg); dots.push({ d, cx, cy, c }); });
+  });
+  const tip = tipFor(plot), hit = S("rect", { x: ml, y: mt, width: W - ml - mr, height: Hh - mt - mb, fill: "transparent" }, svg);
+  let cur = null;
+  hit.addEventListener("pointermove", (e) => {
+    const r = svg.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = null, bd = 1e9; dots.forEach((o) => { const dd = Math.hypot(o.cx - px, o.cy - py); if (dd < bd) { bd = dd; best = o; } });
+    if (cur) cur.c.setAttribute("r", 4);
+    if (!best || bd > 36) { tip.hide(); cur = null; return; }
+    cur = best; best.c.setAttribute("r", 6);
+    tip.show(best.cx, best.cy, `${sideName[best.d.side]} · ${best.d.label}`, [{ label: "거래당 평균", value: sgn(best.d.exp, 2) + "%" }, { label: "거래 수", value: String(best.d.n) }]);
+  });
+  hit.addEventListener("pointerleave", () => { if (cur) cur.c.setAttribute("r", 4); cur = null; tip.hide(); });
+});
+table("t-strip", ["방향", "설정", "거래 수", "거래당 평균"], D.grid.slice().sort((a, b) => (a.side < b.side ? 1 : a.side > b.side ? -1 : b.exp - a.exp)).map((d) => [sideName[d.side], d.label, d.n, sgn(d.exp, 2) + "%"]));
+
+/* ── 누적 수익률 ── */
+function eqChart(id, rule) {
+  const ser = ["short", "long"].map((s) => { const e = D.equity[`${rule}_${s}`]; return { side: s, t: e.t.map((d) => Date.parse(d)), v: e.v, raw: e.t }; });
+  mount(id, (plot, W) => {
+    const Hh = 230, ml = 40, mr = 58, mt = 12, mb = 24;
+    const svg = S("svg", { viewBox: `0 0 ${W} ${Hh}`, height: Hh, role: "img", "aria-label": "누적 수익률 선 도표" }, plot);
+    const t0 = Date.parse("2024-01-08"), t1 = Date.parse("2026-12-03"), all = ser.flatMap((s) => s.v).concat([0]);
+    const tk = ticks(Math.min(...all), Math.max(...all), 4), lo = Math.min(tk[0], Math.min(...all)), hi = Math.max(tk[tk.length - 1], Math.max(...all));
+    const x = lin(t0, t1, ml, W - mr), y = lin(lo, hi, Hh - mb, mt);
+    yAxis(svg, tk, y, ml, W - mr, (v) => sgn(v, 0));
+    S("line", { x1: ml, x2: W - mr, y1: y(0), y2: y(0), stroke: css("axis"), "stroke-width": 1 }, svg);
+    ["2024", "2025", "2026"].forEach((yr) => { const px = x(Date.parse(yr + "-01-08")); const t = S("text", { x: px, y: Hh - 7 }, svg); t.textContent = yr; });
+    const ends = ser.map((s) => {
+      const pts = [[t0, 0]].concat(s.t.map((t, i) => [t, s.v[i]]));
+      S("path", { d: pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + "," + y(p[1]).toFixed(1)).join(""), fill: "none", stroke: css(s.side), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+      const last = pts[pts.length - 1]; S("circle", { cx: x(last[0]), cy: y(last[1]), r: 4, fill: css(s.side), stroke: css("surface"), "stroke-width": 2 }, svg);
+      return { s, ex: x(last[0]), ey: y(last[1]), val: last[1] };
+    });
+    if (Math.abs(ends[0].ey - ends[1].ey) < 14) { const up = ends[0].ey < ends[1].ey ? 0 : 1; ends[up].ey -= 7; ends[1 - up].ey += 7; }
+    ends.forEach((e) => { const t = S("text", { x: e.ex + 8, y: e.ey + 4, class: "strong" }, svg); t.textContent = `${sideName[e.s.side]} ${sgn(e.val, 0)}%`; });
+    const cross = S("line", { y1: mt, y2: Hh - mb, stroke: css("axis"), "stroke-width": 1, visibility: "hidden" }, svg), tip = tipFor(plot);
+    const hit = S("rect", { x: ml, y: mt, width: W - ml - mr, height: Hh - mt - mb, fill: "transparent" }, svg);
+    hit.addEventListener("pointermove", (e) => {
+      const r = svg.getBoundingClientRect(), px = Math.max(ml, Math.min(W - mr, e.clientX - r.left)), tt = t0 + (px - ml) / (W - ml - mr) * (t1 - t0);
+      cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+      const rows = ser.map((s) => { let v = 0; for (let i = 0; i < s.t.length && s.t[i] <= tt; i++) v = s.v[i]; return { label: sideName[s.side], value: sgn(v, 1) + "%", color: css(s.side) }; });
+      tip.show(px, mt + 30, new Date(tt).toISOString().slice(0, 10), rows);
+    });
+    hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); tip.hide(); });
+  });
+  const q = (s, y, h) => { const lim = Date.parse(h === 1 ? `${y}-06-30` : `${y}-12-31`); let v = 0; for (let i = 0; i < s.t.length && s.t[i] <= lim; i++) v = s.v[i]; return sgn(v, 1) + "%"; };
+  const rows = []; [2024, 2025, 2026].forEach((yy) => [1, 2].forEach((h) => rows.push([`${yy}년 ${h === 1 ? "6월" : "12월"} 말`, q(ser[0], yy, h), q(ser[1], yy, h)])));
+  table("t-" + id.slice(2), ["시점", "숏 누적", "롱 누적"], rows);
+}
+eqChart("c-eq-a", "A_rsi50"); eqChart("c-eq-d", "D_tp3_sl3");
+
+/* ── 표 ── */
+function btTable(id, rows) {
+  const host = document.getElementById(id), t = H("table", null, null, host), hd = H("thead", null, null, t);
+  const g = H("tr", "grp", null, hd); H("th", null, "", g); const a = H("th", null, "숏 (RSI 75 이상)", g); a.colSpan = 3; a.style.textAlign = "center"; const b = H("th", null, "롱 (RSI 25 이하)", g); b.colSpan = 3; b.style.textAlign = "center";
+  const h = H("tr", null, null, hd); ["청산 방법", "승률", "거래당", "누적", "승률", "거래당", "누적"].forEach((x) => H("th", null, x, h));
+  const tb = H("tbody", null, null, t), byRule = {};
+  rows.forEach((r) => { (byRule[r.rule] = byRule[r.rule] || { name: r.name })[r.side] = r; });
+  Object.keys(byRule).forEach((k) => {
+    const o = byRule[k], tr = H("tr", null, null, tb); H("td", null, o.name, tr);
+    ["short", "long"].forEach((s) => { const r = o[s]; H("td", null, r.win.toFixed(0) + "%", tr); H("td", null, sgn(r.exp, 2) + "%", tr); const c = H("td", null, r.ruin ? "계좌 청산" : sgn(r.total, 0) + "%", tr); if (!r.ruin && r.worst_mae <= -40) H("span", "chip", `보유 중 ${sgn(r.worst_mae, 0)}%`, c); });
+  });
+}
+btTable("t-bt60", D.bt60);
+(function () {
+  const host = document.getElementById("t-bt15"), t = H("table", null, null, host), hd = H("thead", null, null, t);
+  const g = H("tr", "grp", null, hd); H("th", null, "", g); [["15분봉 숏", 2], ["15분봉 롱", 2], ["30분봉 숏", 2], ["30분봉 롱", 2]].forEach(([n, c]) => { const th = H("th", null, n, g); th.colSpan = c; th.style.textAlign = "center"; });
+  const h = H("tr", null, null, hd); ["청산 방법", "승률", "거래당", "승률", "거래당", "승률", "거래당", "승률", "거래당"].forEach((x) => H("th", null, x, h));
+  const tb = H("tbody", null, null, t), key = (a, r, s) => a.find((x) => x.rule === r && x.side === s);
+  [...new Set(D.bt15.map((x) => x.rule))].forEach((r) => {
+    const tr = H("tr", null, null, tb); H("td", null, key(D.bt15, r, "short").name, tr);
+    [[D.bt15, "short"], [D.bt15, "long"], [D.bt30, "short"], [D.bt30, "long"]].forEach(([arr, s]) => { const x = key(arr, r, s); H("td", null, x.win.toFixed(0) + "%", tr); H("td", null, sgn(x.exp, 2) + "%", tr); });
+  });
+})();
+table("t-event", ["신호 뒤", "숏: 유리한 방향 비율", "숏: 평균", "롱: 유리한 방향 비율", "롱: 평균"], D.event.map((e) => [e.h + "봉", e.sw.toFixed(0) + "%", sgn(e.sm, 2) + "%", e.lw.toFixed(0) + "%", sgn(e.lm, 2) + "%"]));
+table("t-visual", ["신호 뒤 16봉 안에", "유리한 쪽 2% 이상", "불리한 쪽 2% 이상", "유리한 쪽 3% 이상", "불리한 쪽 3% 이상"], D.visual.filter((v) => v.itv === "60m").map((v) => [`${sideName[v.side]} 신호 ${v.n}번 (60분봉)`, v.fav2.toFixed(0) + "%", v.adv2.toFixed(0) + "%", v.fav3.toFixed(0) + "%", v.adv3.toFixed(0) + "%"]));
+(function () {
+  const rows = D.regime.filter((r) => r.side === "short");
+  table("t-regime", ["RSI 75 숏, 청산 방법", "전일 일봉", "거래 수", "승률", "거래당"], rows.map((r) => [r.rule, r.regime.indexOf("상승") === 0 ? "20일선 위" : "20일선 아래", r.n, r.win.toFixed(0) + "%", sgn(r.exp, 2) + "%"]));
+})();
+</script>
+</body>
+</html>
