@@ -98,7 +98,8 @@ for cy in al.CYCLES:
             f["avgtr_x"] = r.avg_trade / h.avg_trade.iloc[max(0, i - 720): i].median()
             f["tb_next3"] = h.tbb.iloc[i + 1: i + 4].sum() / h.volume.iloc[i + 1: i + 4].sum() if i + 3 < len(h) else np.nan
         # 일별 온체인 (그날 값 — 다음 날 확인 가능)
-        if day not in cm.index and day - pd.Timedelta(days=1) in cm.index: day = day - pd.Timedelta(days=1)      # 오늘 값이 아직 없으면 어제 값
+        day0 = day                                                                                               # 심리·다른 시장은 그날 값 그대로
+        if day not in cm.index and day - pd.Timedelta(days=1) in cm.index: day = day - pd.Timedelta(days=1)      # 온체인만: 오늘 값이 아직 없으면 어제 값
         if day in cm.index:
             q = cm.loc[day]
             for kcol in ("mvrv", "nupl", "in_z", "net3", "net7", "in3x", "exbal30", "puell", "hash_cap", "hr_dd", "spotvx", "adr_x"): f[kcol] = q[kcol]
@@ -122,19 +123,19 @@ for cy in al.CYCLES:
             f["acct_ls"] = mt.acct_ls.asof(t); f["acct_ls_chg24"] = mt.acct_ls.asof(t) / mt.acct_ls.asof(t - pd.Timedelta(hours=24)) - 1
             f["top_pos_ls"] = mt.top_pos_ls.asof(t)
         # 심리
-        if fng.index[0] <= day <= fng.index[-1]:
-            f["fng"] = fng.value.asof(day); f["fng_min30"] = fng.value.loc[day - pd.Timedelta(days=30): day].min()
-        if dvol.index[0] <= day <= dvol.index[-1]:
-            f["dvol"] = dvol.close.asof(day); f["dvol_max7"] = dvol.high.loc[day - pd.Timedelta(days=7): day].max()
+        if fng.index[0] <= day0 <= fng.index[-1]:
+            f["fng"] = fng.value.asof(day0); f["fng_min30"] = fng.value.loc[day0 - pd.Timedelta(days=30): day0].min()
+        if dvol.index[0] <= day0 <= dvol.index[-1]:
+            f["dvol"] = dvol.close.asof(day0); f["dvol_max7"] = dvol.high.loc[day0 - pd.Timedelta(days=7): day0].max()
         # 다른 시장 (전일 종가까지)
-        if nq.index[0] <= day <= nq.index[-1] + pd.Timedelta(days=4):
-            c_ = nq.close.loc[:day - pd.Timedelta(days=1)]
+        if nq.index[0] <= day0 <= nq.index[-1] + pd.Timedelta(days=4):
+            c_ = nq.close.loc[:day0 - pd.Timedelta(days=1)]
             f["nq_dd"] = c_.iloc[-1] / c_.iloc[-252:].max() - 1; f["nq_5d"] = c_.iloc[-1] / c_.iloc[-6] - 1; f["nq_vs200"] = c_.iloc[-1] / c_.iloc[-200:].mean() - 1
-        if eth.index[0] <= day <= eth.index[-1] + pd.Timedelta(days=2):
-            eb = (eth.close / h.close.resample("1D").last().reindex(eth.index)).dropna(); eb = eb.loc[:day]
+        if eth.index[0] <= day0 <= eth.index[-1] + pd.Timedelta(days=2):
+            eb = (eth.close / h.close.resample("1D").last().reindex(eth.index)).dropna(); eb = eb.loc[:day0]
             if len(eb) > 8: f["ethbtc_7d"] = eb.iloc[-1] / eb.iloc[-8] - 1
-        if stb.index[0] <= day <= stb.index[-1] + pd.Timedelta(days=2) and len(stb.loc[:day]) > 31:
-            s_ = stb.usd.loc[:day]; f["stable_30d"] = s_.iloc[-1] / s_.iloc[-31] - 1
+        if stb.index[0] <= day0 <= stb.index[-1] + pd.Timedelta(days=2) and len(stb.loc[:day0]) > 31:
+            s_ = stb.usd.loc[:day0]; f["stable_30d"] = s_.iloc[-1] / s_.iloc[-31] - 1
         # 1분봉
         w = m1.loc[t - pd.Timedelta(hours=6): t + pd.Timedelta(hours=6)]
         if len(w) > 300:
