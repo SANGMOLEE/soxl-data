@@ -111,8 +111,10 @@ for tn,p,f,a,z,kind in TESTS:
     if '합성' not in tn and 'BITX 실제 (상장→BTC' not in tn: continue
     T,p,f=TRADES[(tn,SEL)]
     for e,x in T:
-        g=f[e:x].iloc[1:].prod(); und_=p[x]/p[e]
-        CAL.append(dict(시험=tn,매수=e.date(),매도=x.date(),바닥후_매수일=(e-a).days,바닥후_매도일=(x-a).days,보유일=(x-e).days,기초=und_-1,두배수익=g-1))
+        # e: 수익을 처음 받는 날, x: 수익을 더 받지 않는 첫날 → 실제 매수는 e 전 거래일 종가, 매도는 x 전 거래일 종가
+        ie=p.index.get_loc(e); ix=p.index.get_loc(x); eb=p.index[ie-1]; xs=p.index[ix-1]
+        g=f.iloc[ie:ix].prod(); und_=p.iloc[ix-1]/p.iloc[ie-1]
+        CAL.append(dict(시험=tn,매수=eb.date(),매도=xs.date(),바닥후_매수일=(eb-a).days,바닥후_매도일=(xs-a).days,보유일=(xs-eb).days,기초=und_-1,두배수익=g-1))
 C=pd.DataFrame(CAL); p_(C.round(3).to_string(index=False))
 C.to_csv(os.path.join(ROOT,'output/y_swing_trades.csv'),index=False)
 # 큰 수익 거래(2배 +30% 이상)의 시기
