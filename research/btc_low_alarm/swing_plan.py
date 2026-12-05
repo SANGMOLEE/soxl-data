@@ -105,4 +105,31 @@ for L in (44000, 48000, 52000, 56000, 60000):
         x.loc[x.index[-1] + pd.Timedelta(days=1)] = L
         if L >= x.iloc[-50:].mean() - 1e-6: k = i; break
     P(f"  비트코인이 내일부터 {L:,} 에 머물면: " + (f"{k}일 뒤 ({bc.index[-1] + pd.Timedelta(days=k):%Y-%m-%d}) 50일선이 그 값까지 내려옴" if k else "120일 안에는 안 만남"))
+
+# ---------- 5. 느린 규칙: 일주일(또는 한 달)에 한 번만 확인
+P("\n== 5. 느린 규칙 (주봉은 월요일 09:00 KST 마감, 그날 밤 미국 장에서 매매) — 배수 (최대 낙폭 · 사고판 횟수)")
+wkc = bc.resample("W-SUN").last().dropna(); wkc = wkc[wkc.index <= bc.index[-1]]; moc = bc.resample("ME").last().dropna(); moc = moc[moc.index <= bc.index[-1]]
+def dly(sig): return sig.reindex(bc.index, method="ffill").fillna(False).astype(bool)
+def brk(c, nh, nl):                                        # 종가가 nh 봉 가운데 가장 높으면 사고, nl 봉 가운데 가장 낮으면 판다
+    return pd.Series(np.where(c >= c.rolling(nh).max(), 1.0, np.where(c <= c.rolling(nl).min(), 0.0, np.nan)), c.index).ffill().fillna(0).astype(bool)
+YRS = [(pd.Timestamp(b_) - pd.Timestamp(a_)).days / 365 for _, _, a_, b_, _ in TESTS]
+SLOW = [("일봉 50일선 위 (1번 규칙)", ma(50)), ("주봉 10주선 위", dly(wkc > wkc.rolling(10).mean())), ("주봉 20주선 위", dly(wkc > wkc.rolling(20).mean())), ("주봉 30주선 위", dly(wkc > wkc.rolling(30).mean())),
+        ("월봉 5개월선 위", dly(moc > moc.rolling(5).mean())), ("월봉 10개월선 위", dly(moc > moc.rolling(10).mean())), ("50일선이 200일선 위", bc.rolling(50).mean() > bc.rolling(200).mean()),
+        ("일봉 100일 신고가 매수 · 50일 신저가 매도", brk(bc, 100, 50)), ("주봉 20주 신고가 · 10주 신저가", dly(brk(wkc, 20, 10)))] + [(f"주봉 {h}주 신고가 · {l}주 신저가", dly(brk(wkc, h, l))) for h, l in ((8, 5), (10, 5), (10, 6), (12, 5), (15, 5))]
+for rn, sg in SLOW:
+    row = [run(c, sg, a_, b_, lv) for _, c, a_, b_, lv in TESTS]; rel = [x["m"] / x["h"] for x in row]
+    P(f"  {rn}: " + " | ".join(f"{x['m']:.2f}배 ({x['dd']:.0%} · {x['n']}회)" for x in row) + f"  → 나은 구간 {sum(z > 1 for z in rel)}/8 · 배율 가운데 {np.median(rel):.1f} · 최악 {min(rel):.2f} · 한 해 왕복 {np.mean([x['n'] / 2 / y for x, y in zip(row, YRS)]):.1f}회")
+W = dly(brk(wkc, 10, 5))
+P("  고른 규칙(주봉 10주 신고가 매수 · 5주 신저가 매도)이 들고 있던 구간:")
+for nm, c, a_, b_, lv in (("솔라나 2배 2022→2026", sol, "2022-11-21", "2026-12-04", True), ("이더리움 2배 2018→2022", eth, "2018-12-15", "2022-11-21", True), ("비트코인 2배 2015→2018", bc, "2015-01-14", "2018-12-15", True), ("실제 SOLT 2025-03→2026-12", t, "2025-03-20", "2026-12-04", False)):
+    o = trades(c, W, a_, b_, lv); g = sorted(o, key=lambda z: -z[2]); tot = float(np.prod([1 + z[2] for z in o]))
+    P(f"    {nm}: 구간 {len(o)}개 · 이익 {sum(z[2] > 0 for z in o)}개 · 가운데 {np.median([z[2] for z in o]):+.0%} · 최악 {min(z[2] for z in o):+.0%} · 전체 {tot:.1f}배 (가장 큰 2개 {float(np.prod([1 + z[2] for z in g[:2]])):.1f}배)")
+    P("        " + " | ".join(f"{e:%y-%m-%d}→{x_:%y-%m-%d} {r:+.0%}" for e, x_, r, _ in o))
+for nm, c, a_ in (("이더리움 2배", eth, "2018-01-01"), ("솔라나 2배", sol, "2020-10-01")):
+    x = run(c, W, a_, "2026-12-04"); sr = x["lr"] * x["pos"]; P(f"    {nm} 해마다 (규칙/그냥): " + " · ".join(f"{y} {(1 + sr[str(y)]).prod():.2f}/{(1 + x['lr'][str(y)]).prod():.2f}" for y in sorted(set(sr.index.year))))
+st = brk(wkc, 10, 5); P(f"  지금: {'보유' if st.iloc[-1] else '밖'} (바뀐 주 {st[st != st.shift()].index[-1]:%Y-%m-%d} 마감) · 최근 주봉 종가 " + " · ".join(f"{k:%m-%d} {v:,.0f}" for k, v in wkc.iloc[-9:].items()))
+w2 = wkc.copy()
+for i in range(9):
+    nx = w2.index[-1] + pd.Timedelta(weeks=1); P(f"      {nx:%Y-%m-%d} 마감 주봉 (확인 {nx + pd.Timedelta(days=1):%m-%d} 월 09:00): 종가 {w2.iloc[-9:].max():,.0f} 이상이면 매수"); w2.loc[nx] = 0.0
+P("      그 뒤(2027-02-07 마감 주봉부터): 직전 9주 주봉 종가 가운데 가장 높은 값 이상이면 매수")
 open(os.path.join(O, "swing_plan.txt"), "w").write("\n".join(out) + "\n")
