@@ -118,4 +118,21 @@ P("  솔라나÷비트코인(×1000) 봉우리: " + " → ".join(f"{k[:7]} {rati
 P(f"  솔라나 값 × 걸린 시간 → SOLT (올해 변동폭 {SIG:.1%}):")
 for sol in (150, 215, 250, 296, 364):
     P(f"      솔라나 {sol}: " + " · ".join(f"{k} {solt(sol, yy, SIG):.0f}" for k, yy in (("6개월", 0.5), ("1년", 1), ("1.3년", 1.32), ("2년", 2.04), ("2.4년", 2.39))) + f" | 깎임이 없다면 {BUY * (sol / SOL0) ** 2:.0f}")
+
+# ---------- 6. 계산식 검증: SOLT 의 실제 상승 두 번 · 같은 솔라나 값일 때 SOLT
+P("\n== 6. 계산식 검증 (SOLT 배수 = 솔라나 배수² × 깎임) · 솔라나는 미국 장 마감 때 값")
+h1 = pd.read_csv(os.path.join(D, "sol_1h_full.csv.gz"), parse_dates=["date"]).set_index("date").close
+def sol_at(day):                                           # 미국 장 마감(여름 20시 · 겨울 21시 UTC)에 끝나는 1시간봉의 종가
+    return float(h1[:pd.Timestamp(day) + pd.Timedelta(hours=19 if 3 < pd.Timestamp(day).month < 11 else 20)].iloc[-1])
+hi25 = t[:"2025-12-31"].idxmax(); lo25 = t[:hi25].idxmin(); last = t.index[-1]
+for lab, a_, b_ in (("2025 상승", lo25, hi25), ("2026 상승", l0, h0), ("2025 고점 → 지금", hi25, last), ("2025 저점 → 지금", lo25, last), ("상장 첫날 → 지금", t.index[0], last)):
+    s0, s1 = sol_at(a_), sol_at(b_)
+    P(f"  {lab}: {a_:%Y-%m-%d} → {b_:%Y-%m-%d} ({(b_ - a_).days}일) 솔라나 {s0:.1f} → {s1:.1f} ({s1 / s0:.2f}배) · 제곱 {(s1 / s0) ** 2:.2f}배 · 실제 SOLT {t[a_]:.2f} → {t[b_]:.2f} ({t[b_] / t[a_]:.2f}배) · 실제÷제곱 {t[b_] / t[a_] / (s1 / s0) ** 2:.2f}")
+SA = pd.Series({k: sol_at(k) for k in t.index}); SC = SA.iloc[-1]
+P("  같은 솔라나 값일 때 SOLT 종가 (분기마다 첫 날):")
+for lv in (105, 122, 147, 180, 248):
+    m = SA[(SA / lv - 1).abs() < 0.025]; g = m.groupby([m.index.year, m.index.quarter]).head(1)
+    P(f"      솔라나 ≈{lv}: " + " · ".join(f"{k:%y-%m-%d} {t[k]:.0f}" for k in g.index) + f" | 오늘 한 번에 그 값이 되면 {t.iloc[-1] * (lv / SC) ** 2:.0f}")
+P("  SOLT 값에 필요한 솔라나: " + " | ".join(f"SOLT {g}: 당장 {SOL0 * np.sqrt(g / BUY):.0f} · 1년 뒤 {need(g, 1, SIG):.0f} · 2년 뒤 {need(g, 2.04, SIG):.0f}" for g in (100, 167, 300, 678)))
+P(f"  전 최고가까지: 비트코인 {LOW:,.0f} → 126,200 = {126200 / LOW:.1f}배 · 솔라나 {SOL_LOW:.0f} → {H['SOL'].max():.0f} = {H['SOL'].max() / SOL_LOW:.1f}배 | 비트코인 고점 {TOP:,.0f} 은 저점의 {TOP / LOW:.1f}배")
 open(os.path.join(O, "solt_peak.txt"), "w").write("\n".join(out) + "\n")
