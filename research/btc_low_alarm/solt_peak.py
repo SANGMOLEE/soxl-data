@@ -135,4 +135,31 @@ for lv in (105, 122, 147, 180, 248):
     P(f"      솔라나 ≈{lv}: " + " · ".join(f"{k:%y-%m-%d} {t[k]:.0f}" for k in g.index) + f" | 오늘 한 번에 그 값이 되면 {t.iloc[-1] * (lv / SC) ** 2:.0f}")
 P("  SOLT 값에 필요한 솔라나: " + " | ".join(f"SOLT {g}: 당장 {SOL0 * np.sqrt(g / BUY):.0f} · 1년 뒤 {need(g, 1, SIG):.0f} · 2년 뒤 {need(g, 2.04, SIG):.0f}" for g in (100, 167, 300, 678)))
 P(f"  전 최고가까지: 비트코인 {LOW:,.0f} → 126,200 = {126200 / LOW:.1f}배 · 솔라나 {SOL_LOW:.0f} → {H['SOL'].max():.0f} = {H['SOL'].max() / SOL_LOW:.1f}배 | 비트코인 고점 {TOP:,.0f} 은 저점의 {TOP / LOW:.1f}배")
+
+# ---------- 7. 저점이 높아지면 고점도 갱신하나 · 솔라나 고점을 내는 여러 방법
+P("\n== 7. 저점이 높아지면 고점도 갱신하나 (저점이 전 저점의 몇 배 ↔ 그 뒤 고점이 전 고점의 몇 배)")
+Lw = a.pivot(index="date", columns="sym", values="low"); bl = [152.0, 3156.0, 15476.0, LOW]; bt = [19799.0, 69000.0, 126200.0]
+ex = [float(np.log(bt[i + 1] / bt[i]) / np.log(bl[i + 1] / bl[i])) for i in range(2)]
+P("  비트코인: " + " | ".join(f"저점 {bl[i + 1] / bl[i]:.1f}배 ↔ 고점 {bt[i + 1] / bt[i]:.2f}배" for i in range(2))
+  + f" | 이번 저점 {LOW / bl[2]:.2f}배 ↔ 고점 {TOP / bt[2]:.2f}배({TOP:,.0f}) · 과거 비율 그대로면 {bt[2] * (LOW / bl[2]) ** min(ex):,.0f}~{bt[2] * (LOW / bl[2]) ** max(ex):,.0f}")
+q = []
+for s in BIG:
+    pl = Lw[s][:"2020-12-31"].dropna()
+    if len(pl) >= 120: q.append((s, Lw[s]["2022-05-01":"2023-12-31"].min() / pl.min(), H[s]["2022-11-21":"2026-12-04"].max() / H[s][:"2022-11-21"].max()))
+q = pd.DataFrame(q, columns=["s", "lr", "tr"]).sort_values("tr", ascending=False); hi = q[q.lr > 1]
+P(f"  알트 2022→2025 ({len(q)}개): 저점이 더 높았던 것 {len(hi)}개 · 그중 전 최고가를 넘은 것 {int((hi.tr > 1).sum())}개 ({', '.join(hi[hi.tr > 1].s)}) · 고점 비율 가운데 {hi.tr.median():.2f}배"
+  f" · 비트코인만큼(지수 {min(ex):.2f} 이상) 고점이 높아진 것 {int((np.log(hi.tr) / np.log(hi.lr) >= min(ex)).sum())}개")
+P("      " + " · ".join(f"{r.s} 저점 {r.lr:.1f}배↔고점 {r.tr:.2f}배" for r in q.itertuples() if r.lr < 1000))
+sl0, sl1 = float(Lw.SOL[:"2020-12-31"].min()), float(Lw.SOL["2022-05-01":"2023-12-31"].min()); st0, st1 = float(H.SOL[:"2022-11-21"].max()), float(H.SOL.max()); bx = TOP / bt[2]
+es = float(np.log(st1 / st0) / np.log(sl1 / sl0))
+P(f"  솔라나: 저점 {sl0:.2f} → {sl1:.2f} ({sl1 / sl0:.1f}배) ↔ 고점 {st0:.0f} → {st1:.0f} ({st1 / st0:.2f}배) | 이번 저점 {sl1:.0f} → {SOL_LOW:.0f} ({SOL_LOW / sl1:.1f}배)"
+  f" | 전 최고가에서 저점까지: 이번 비트코인 {LOW / bt[2] - 1:+.0%} · 솔라나 {SOL_LOW / st1 - 1:+.0%} · 지난번 비트코인 {bl[2] / bt[1] - 1:+.0%} · 솔라나 {sl1 / st0 - 1:+.0%}")
+M = sorted((("보통 알트의 저점→고점 배수", SOL_LOW * (TOP / LOW) ** EL), ("저점이 높았던 알트들의 고점 비율 가운데", st1 * float(hi.tr.median())), ("비트코인 고점 × 지금 비율", TOP * RAT[0][1] / 1000),
+            ("고점→고점, 비트코인에 비례", st1 * bx * (st1 / st0) / (bt[2] / bt[1])), ("비트코인 고점 × 2023년 뒤 가운데 비율", TOP * RAT[1][1] / 1000), ("고점→고점, 로그 비례", st1 * float(np.exp(np.log(bx) * np.log(st1 / st0) / np.log(bt[2] / bt[1])))),
+            ("비트코인 고점 × 지난 비트코인 고점 때 비율", TOP * RAT[2][1] / 1000), ("솔라나 자기 저점→고점 기록", st1 * (SOL_LOW / sl1) ** es)), key=lambda z: z[1])
+P("  솔라나 사이클 고점을 내는 방법 8가지 → SOLT (2.0년 · 2.4년에 닿을 때):")
+for k, x in M: P(f"      {k}: 솔라나 {x:.0f} → SOLT {solt(x, 2.04, SIG):.0f} · {solt(x, 2.39, SIG):.0f}")
+med = float(np.median([x for _, x in M])); own = float(np.median([x for _, x in M[2:]]))
+P(f"  → 8가지의 가운데 {med:.0f} → SOLT {solt(med, 2.04, SIG):.0f} · {solt(med, 2.39, SIG):.0f} | 보통 알트 방법 2가지를 빼면 {own:.0f} → SOLT {solt(own, 2.04, SIG):.0f} · {solt(own, 2.39, SIG):.0f} | 전 최고가 {st1:.0f} → SOLT {solt(st1, 2.04, SIG):.0f} · {solt(st1, 2.39, SIG):.0f}")
+P(f"  비트코인의 지수({min(ex):.2f}~{max(ex):.2f})를 솔라나에 대입하면 {st1 * (SOL_LOW / sl1) ** min(ex):.0f}~{st1 * (SOL_LOW / sl1) ** max(ex):.0f} → SOLT(2.0년) {solt(st1 * (SOL_LOW / sl1) ** min(ex), 2.04, SIG):.0f}")
 open(os.path.join(O, "solt_peak.txt"), "w").write("\n".join(out) + "\n")
