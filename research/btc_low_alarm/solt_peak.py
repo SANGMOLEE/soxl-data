@@ -89,4 +89,33 @@ for tgt, lab in ((100, "SOLT 100달러"), (BUY, "본전 17달러")):
 P("  cycle_top.py 4번 표의 SOLT 를 올해 변동폭으로 다시 계산 (같은 비율 · 지난 고점 비율, 괄호는 앞서 쓴 5%):")
 for lab, yy, s1, s2 in (("1년 뒤(줄인 값)", 1, 94, 138), ("1년 뒤(과거 그대로)", 1, 122, 180), ("2년 뒤", 2, 182, 268), ("비트코인 고점", 2.9, 221, 326)):
     P(f"      {lab}: 솔라나 {s1} · {s2} → SOLT {solt(s1, yy, SIG):.0f} · {solt(s2, yy, SIG):.0f} ({solt(s1, yy, 0.05):.0f} · {solt(s2, yy, 0.05):.0f})")
+
+# ---------- 5. 너무 낮게 잡았나: 올해 상승 · 지난 상승장의 2배 상품 배수와 대조
+P("\n== 5. 대조: 올해 6~9월 상승 · 지난 두 상승장에서 알트의 2배 상품이 오른 배수")
+H = a.pivot(index="date", columns="sym", values="high")
+t = pd.read_csv(os.path.join(D, "tv", "SOLT_1D.csv"), parse_dates=["date"]); t["day"] = t.date.dt.normalize(); t = t.set_index("day").close
+x = t["2026-01-01":]; l0, h0 = x["2026-04-01":"2026-08-31"].idxmin(), x["2026-06-01":].idxmax(); SC = 62.32      # SC: SOLT 12-04 종가 때 솔라나
+P(f"  올해 상승: SOLT {l0:%m-%d} {x[l0]:.2f} → {h0:%m-%d} {x[h0]:.2f} ({x[h0] / x[l0]:.2f}배 · {(h0 - l0).days}일) · 솔라나 {C.SOL[l0]:.1f} → {C.SOL[h0]:.1f} ({C.SOL[h0] / C.SOL[l0]:.2f}배)"
+  f" · 비트코인 {C.BTC[l0]:,.0f} → {C.BTC[h0]:,.0f} ({C.BTC[h0] / C.BTC[l0]:.2f}배) | 8월 한 달 SOLT {x['2026-08'].iloc[-1] / x[:'2026-07-31'].iloc[-1]:.2f}배")
+P(f"  그 뒤: SOLT {x[h0]:.2f} → {x.iloc[-1]:.2f} ({x.iloc[-1] / x[h0] - 1:+.0%}) | 같은 솔라나 값에서 SOLT: 솔라나 {C.SOL[l0]:.1f} 일 때 {l0:%m-%d} {x[l0]:.2f} ↔ 지금 {x.iloc[-1] * (C.SOL[l0] / SC) ** 2:.2f}"
+  f" · 솔라나 {C.SOL[h0]:.1f} 일 때 {h0:%m-%d} {x[h0]:.2f} ↔ 지금 {x.iloc[-1] * (C.SOL[h0] / SC) ** 2:.2f}")
+for nm, lo, top, nxt in CYC:
+    lo_ = pd.Timestamp(lo); q = []
+    for s in BIG:
+        if pd.isna(C[s].get(lo_)): continue
+        w = wk(C[s][:nxt], lo_); L = two(w); pk = L.idxmax(); q.append((s, L.max(), (w[pk] / w.iloc[0]) / (C.BTC[pk] / C.BTC[lo_])))
+    q = pd.DataFrame(q, columns=["s", "L", "rel"]).sort_values("L", ascending=False)
+    P(f"  {nm} (알트 {len(q)}개) 저점일 → 2배 상품 고점: 가운데 {q.L.median():.1f}배 · 위 1/4 {q.L.quantile(.75):.1f}배 · 최고 {q.L.iloc[0]:.1f}배({q.s.iloc[0]})"
+      f" | 그날 알트÷비트코인 비율은 저점일의 가운데 {q.rel.median():.2f}배 · 위 1/4 {q.rel.quantile(.75):.2f}배" + (f" · 솔라나 {float(q[q.s == 'SOL'].rel.iloc[0]):.2f}배" if "SOL" in q.s.values else ""))
+c = [solt(sols[i][1], y, SIG) for i in (2, 1, 3, 4)]
+P(f"  이번 추정(매수가 대비): 가운데 {c[0] / BUY:.1f}배 ({c[0]:.0f}) · 범위 {c[1] / BUY:.1f}~{c[2] / BUY:.1f}배 ({c[1]:.0f}~{c[2]:.0f}) · 솔라나 고점 비율 {c[3] / BUY:.1f}배 ({c[3]:.0f})"
+  f" | 비율 가정은 지금의 {RAT[1][1] / RAT[0][1]:.2f}배 (범위 1.00~{RAT[2][1] / RAT[0][1]:.2f}배 · 최상 {RAT[3][1] / RAT[0][1]:.2f}배)")
+for nm, a_, b_ in (("2018→2021", "2018-12-15", "2022-11-21"), ("2022→2025", "2022-11-21", "2026-12-04")):
+    r = {s: H[s][a_:b_].max() / H[s][:a_].max() for s in BIG + ["BTC"] if H[s][:a_].count() >= 200}; ok = {k: z for k, z in r.items() if z > 1}
+    P(f"  {nm} 전 사이클 최고가를 다시 넘은 것: {len(ok)}/{len(r)} (" + " · ".join(f"{k} {z:.2f}배" for k, z in sorted(ok.items(), key=lambda z: -z[1])) + f") · 못 넘은 것은 가운데 {np.median([z for z in r.values() if z <= 1]):.0%} 까지")
+ratio = (C.SOL / C.BTC * 1000).dropna()
+P("  솔라나÷비트코인(×1000) 봉우리: " + " → ".join(f"{k[:7]} {ratio[k]:.2f}" for k in ("2021-11-06", "2024-03-18", "2024-11-22", "2025-01-18", "2025-09-18")) + f" → {h0:%Y-%m} {ratio[h0]:.2f}")
+P(f"  솔라나 값 × 걸린 시간 → SOLT (올해 변동폭 {SIG:.1%}):")
+for sol in (150, 215, 250, 296, 364):
+    P(f"      솔라나 {sol}: " + " · ".join(f"{k} {solt(sol, yy, SIG):.0f}" for k, yy in (("6개월", 0.5), ("1년", 1), ("1.3년", 1.32), ("2년", 2.04), ("2.4년", 2.39))) + f" | 깎임이 없다면 {BUY * (sol / SOL0) ** 2:.0f}")
 open(os.path.join(O, "solt_peak.txt"), "w").write("\n".join(out) + "\n")
