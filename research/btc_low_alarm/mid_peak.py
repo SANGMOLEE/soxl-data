@@ -8,6 +8,7 @@
 3. 솔라나로 환산한 중간 고점 (2015 비트코인 → 솔라나 · 2018 이더리움 → 솔라나 · 2022 솔라나 실제)
 4. 첫 상승에서 알트는 비트코인보다 더 올랐나 · 낙폭이 깊었던 코인이 더 올랐나
 5. 이번에 얹은 값: 솔라나 · SOLT · 날짜
+6. 사이클만 본 값: 솔라나 2022 실제(FTX 로 혼자 −95%)를 빼고 세 사이클 모두 환산
 쓰는 법: python3 mid_peak.py   → output/mid_peak.txt
 """
 import os
@@ -68,7 +69,7 @@ def wk(px, lo, hi):                                        # 저점 날 종가 +
 def two(w, extra=0.0): return (1 + (2 * w.pct_change().dropna() - COST - extra).clip(lower=-0.999999)).cumprod()
 def mid(w, H, L):
     hp = H[L + pd.Timedelta(days=20):L + pd.Timedelta(days=250)].idxmax(); seg = w[L + pd.Timedelta(days=20):L + pd.Timedelta(days=250)]
-    return dict(day=(hp - L).days, spot=float(w[hp] / w.iloc[0]), x2=float(H[hp]), sp_day=(seg.idxmax() - L).days, sp_max=float(seg.max() / w.iloc[0]), date=hp, vol=float(w[:hp].pct_change().std()))
+    return dict(day=(hp - L).days, spot=float(w[hp] / w.iloc[0]), x2=float(H[hp]), sp_day=(seg.idxmax() - L).days, sp_max=float(seg.max() / w.iloc[0]), x2sp=float(H.asof(seg.idxmax())), date=hp, vol=float(w[:hp].pct_change().std()))
 rows = []
 for c, pv_, lo, hi in CYC:
     L = pd.Timestamp(lo)
@@ -117,4 +118,20 @@ def solt(x, days, sig): return BUY * (x / SOL_BUY) ** 2 * np.exp(-(sig ** 2 + CO
 P(f"  솔라나 값 × 걸린 날 → SOLT = {BUY:.0f} × (솔라나 ÷ {SOL_BUY:.0f})² × 깎임 (하루 변동폭: 올해 {SIG:.1%} · 지난 첫 상승 때 {F[(F.c == '2022') & (F.s == 'SOL')].vol.iloc[0]:.1%})")
 for x in (90, 100, 110, 120, 135, 150, 230):
     P(f"    솔라나 {x}: " + " | ".join(f"{n}일 {solt(x, n, SIG):.0f} · {solt(x, n, F[(F.c == '2022') & (F.s == 'SOL')].vol.iloc[0]):.0f}" for n in (60, 90, 120, 150, 190)))
+
+# ---------- 6. 사이클만 본 값
+P("\n== 6. 사이클만 본 값 — 솔라나 2022 실제를 빼고 세 사이클 모두 환산 (2015 비트코인 → 솔라나 · 2018 · 2022 이더리움 → 솔라나)")
+al = F[(F.c == "2022") & (F.s != "BTC")]; r = al[al.s == "SOL"].iloc[0]
+P(f"  솔라나 2022 가 그 사이클의 다른 알트와 달랐던 정도: 저점의 고점 대비 {1 / r.D - 1:+.1%} (알트 {len(al)}개 중 {int((al.D > r.D).sum()) + 1}번째로 깊음 · 가운데 {1 / al.D.median() - 1:+.0%})"
+  f" · 중간 고점 날 솔라나 오름 ÷ 비트코인 오름 {r.rb:.2f} ({len(al)}개 중 {int((al.rb > r.rb).sum()) + 1}번째 · 가운데 {al.rb.median():.2f}) · 중간 고점 {r.day}일째 (가운데 {al.day.median():.0f}일째 · 비트코인 144 · 이더리움 148일째)")
+CY = {}
+for nm, sym, c, bs, res in (("2015 비트코인 → 솔라나", "BTC", "2015", (B_BTC,), RES_B), ("2018 이더리움 → 솔라나", "ETH", "2018", (1.0, B_ETH), RES), ("2022 이더리움 → 솔라나", "ETH", "2022", (1.0, B_ETH), RES), ("2022 비트코인 → 솔라나 (견줌)", "BTC", "2022", (B_BTC,), RES_B)):
+    for b in bs:
+        m = conv(sym, c, b, res); CY[(nm, b)] = m
+        P(f"  {nm} (기울기 {b}): 2배 상품 고점 {m['day']}일째 ({day(m['day'])}) 솔라나 ×{m['spot']:.2f} · 2배 ×{m['x2']:.2f} → 솔라나 {SOL0 * m['spot']:.0f} · SOLT {SOLT0 * m['x2']:.0f}"
+          f" | 현물 고점 {m['sp_day']}일째 ({day(m['sp_day'])}) ×{m['sp_max']:.2f} · 그날 2배 ×{m['x2sp']:.2f} → 솔라나 {SOL0 * m['sp_max']:.0f} · SOLT {SOLT0 * m['x2sp']:.0f}")
+main = [CY[("2015 비트코인 → 솔라나", B_BTC)], CY[("2018 이더리움 → 솔라나", B_ETH)], CY[("2022 이더리움 → 솔라나", B_ETH)]]
+P(f"  세 사이클의 가운데: {np.median([m['day'] for m in main]):.0f}일째 ({day(np.median([m['day'] for m in main]))}) · 솔라나 ×{np.median([m['spot'] for m in main]):.2f} → {SOL0 * np.median([m['spot'] for m in main]):.0f} · 2배 ×{np.median([m['x2'] for m in main]):.2f} → SOLT {SOLT0 * np.median([m['x2'] for m in main]):.0f}")
+for c in ("2018", "2022"):
+    m = F[(F.c == c) & (F.s != "BTC") & (F.s != "SOL")]; P(f"  {c} 알트(솔라나 빼고 {len(m)}개) 가운데: {m.day.median():.0f}일째 ({day(m.day.median())}) 현물 ×{m.spot.median():.2f} · 2배 ×{m.x2.median():.2f} → 솔라나 {SOL0 * m.spot.median():.0f} · SOLT {SOLT0 * m.x2.median():.0f} | 중간 고점 날(일째): " + " ".join(str(int(x)) for x in sorted(m.day)))
 open(os.path.join(O, "mid_peak.txt"), "w").write("\n".join(out) + "\n")
