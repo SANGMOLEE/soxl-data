@@ -6,6 +6,10 @@
 2. 코인 · 사이클별: 가장 높았던 때의 H, 그날의 R, 파는 때가 어긋나면 H가 얼마나 줄었나
 3. 저점 뒤 N일째에 한 번 파는 방법
 4. 저점에서 사서 들고 가다가 느린 신호(50주선 등)로 내리는 방법
+5. 저점 뒤 첫 1년: 2배 상품의 n일째 값 (언제 가장 높았고 언제부터 녹았나)
+6. 첫 상승의 끝과 그 뒤 녹은 폭
+7. 저점 뒤 N일까지는 신호와 상관없이 들고, 그 뒤부터 규칙을 따르면
+8. 첫 상승에서 고점 대비 일정 폭 내리면 팔고, 그 뒤부터 규칙을 따르면
 섞은 값 = 저점 날 종가에 사서 규칙의 첫 매수 신호까지 들고, 그 뒤로는 규칙대로 사고판 값.
 쓰는 법: python3 bull_hold.py   → output/bull_hold.txt
 """
@@ -94,5 +98,77 @@ for nm, sg in SLOW.items():
 row = []
 for c, s_ in CASES: m = T[(T.c == c) & (T.s == s_)].iloc[0]; row.append(f"{c} {s_} 그냥 든 값 {m.h_top:.1f} · 섞은 값 {m.y_top:.1f} / {m.y_end:.1f}")
 P("  견줄 값 (비트코인 고점 날 / 끝): " + " | ".join(row))
+
+ALT = {c: [s_ for s_ in BIG if s_ in PX and PX[s_].index[0] <= pd.Timestamp(LOHI[c][0])] for c in ("2018", "2022")}
+KEY = [("2022", "SOL"), ("2018", "ETH"), ("2022", "ETH"), ("2015", "BTC"), ("2018", "BTC"), ("2022", "BTC")]
+P("\n== 5. 저점 날 종가에 산 2배 상품의 n일째 값 (첫 1년 남짓)")
+DAYS = (30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 365, 400)
+P("                  " + " ".join(f"{n:>5d}일" for n in DAYS))
+for c, s_ in KEY: P(f"  {c} {s_:4s} 2배    " + " ".join(f"{at(hold(s_, c), c, n):6.2f}" for n in DAYS))
+for c in ("2018", "2022"):
+    P(f"  {c} 알트 {len(ALT[c])}개 2배 " + " ".join(f"{np.median([at(hold(s_, c), c, n) for s_ in ALT[c]]):6.2f}" for n in DAYS))
+    P(f"  {c} 알트 현물     " + " ".join(f"{np.median([float(PX[s_].asof(pd.Timestamp(LOHI[c][0]) + pd.Timedelta(days=n)) / PX[s_].asof(pd.Timestamp(LOHI[c][0]))) for s_ in ALT[c]]):6.2f}" for n in DAYS))
+
+P("\n== 6. 첫 상승의 끝(저점 뒤 20 ~ 250일 사이 2배 값이 가장 높았던 날) → 그 뒤 400일째까지 가장 낮았던 날")
+rows = []
+for c, lo, hi in CYC:
+    for s_ in ["BTC"] + BIG:
+        if s_ not in PX or PX[s_].index[0] > pd.Timestamp(lo): continue
+        b = book(s_, lo, hi); H, Y, w = b["H"], b["Y"], b["w"]; L = pd.Timestamp(lo); pk = H[L + pd.Timedelta(days=20):L + pd.Timedelta(days=250)].idxmax(); tr = H[pk:L + pd.Timedelta(days=400)].idxmin(); rec = H[tr:][H[tr:] > H[pk]]
+        rows.append(dict(c=c, s=s_, pk=(pk - L).days, hpk=float(H[pk]), tr=(tr - L).days, htr=float(H[tr]), melt=float(H[tr] / H[pk] - 1), spot=float(w[tr] / w[pk] - 1), rec=(rec.index[0] - L).days if len(rec) else np.nan, ypk=float(Y[pk]), ytr=float(Y[tr])))
+F = pd.DataFrame(rows)
+for c, s_ in KEY:
+    r = F[(F.c == c) & (F.s == s_)].iloc[0]; P(f"  {c} {s_:4s}: 첫 고점 {r.pk:3.0f}일째 {r.hpk:5.2f}배 → {r.tr:3.0f}일째 {r.htr:5.2f}배 (2배 {r.melt:+.0%} · 현물 {r.spot:+.0%}) · 첫 고점을 되찾은 날 {r.rec:.0f}일째 | 섞은 값은 {r.ypk:.2f} → {r.ytr:.2f}배")
+for c in ("2018", "2022"):
+    m = F[(F.c == c) & (F.s != "BTC")]; md = lambda k: m[k].median()
+    P(f"  {c} 알트 {len(m)}개 가운데: 첫 고점 {md('pk'):.0f}일째 {md('hpk'):.2f}배 → {md('tr'):.0f}일째 {md('htr'):.2f}배 (2배 {md('melt'):+.0%} · 현물 {md('spot'):+.0%}) · 되찾은 날 {md('rec'):.0f}일째 | 섞은 값은 {md('ypk'):.2f} → {md('ytr'):.2f}배")
+    P("     첫 고점 날(일째): " + " ".join(str(int(x)) for x in sorted(m.pk.tolist())) + f" · 저점 날 값이 산 값보다 낮았던 코인 {int((m.htr < 1).sum())}/{len(m)}")
+
+P("\n== 7. 저점 뒤 N일까지는 신호와 상관없이 들고, 그 뒤부터 15번 규칙 그대로 — 400일째 / 비트코인 고점 날 / 사이클 끝")
+def keep(sym, c, N):                                       # N=0 이면 섞은 값(첫 매수 신호까지만 보유)
+    b = book(sym, *LOHI[c]); pos, lr = b["pos"], b["lr"]; y = pos.copy(); L = pd.Timestamp(LOHI[c][0])
+    if N: y[:L + pd.Timedelta(days=N)] = True
+    elif pos.any(): y[:pos.idxmax()] = True
+    sw = y.astype(int).diff().abs(); sw.iloc[0] = 1; E = ((1 + lr * y) * (1 - FEE) ** sw).cumprod(); g = lambda d: float(E.iloc[E.index.get_indexer([d], method="ffill")[0]])
+    return g(L + pd.Timedelta(days=400)), g(TOP[c]), float(E.iloc[-1])
+base = {c: {s_: keep(s_, c, 0) for s_ in ALT[c]} for c in ALT}
+for N in (0, 60, 90, 120, 150, 165, 180, 200, 240, 300, 365):
+    row = []
+    for c, s_ in KEY: v = keep(s_, c, N); row.append(f"{c} {s_} {v[0]:5.1f}/{v[1]:6.1f}/{v[2]:6.1f}")
+    for c in ("2018", "2022"):
+        vs = {s_: keep(s_, c, N) for s_ in ALT[c]} if N else base[c]; row.append(f"{c} 알트 가운데 {np.median([v[0] for v in vs.values()]):5.2f}/{np.median([v[1] for v in vs.values()]):5.1f}/{np.median([v[2] for v in vs.values()]):5.1f}" + ("" if N == 0 else f" (섞은 값보다 나은 코인 {sum(vs[k][2] > base[c][k][2] for k in vs)}/{len(vs)})"))
+    P(f"  {'섞은 값(첫 신호까지)' if N == 0 else f'{N}일까지 보유':14s} " + " | ".join(row))
+
+P("\n   N일까지 들고 난 뒤 처음 판 날 · 그때 값 · 그 뒤 400일째까지 가장 낮았던 값 (괄호는 계속 든 경우의 같은 기간 최저)")
+def sale(sym, c, N):
+    b = book(sym, *LOHI[c]); pos, lr, H = b["pos"], b["lr"], b["H"]; y = pos.copy(); L = pd.Timestamp(LOHI[c][0]); y[:L + pd.Timedelta(days=N)] = True
+    sw = y.astype(int).diff().abs(); sw.iloc[0] = 1; E = ((1 + lr * y) * (1 - FEE) ** sw).cumprod(); d = y[~y].index[0]; e = L + pd.Timedelta(days=400)
+    return (d - L).days, float(E[d]), float(E[d:e].min()), float(H[d:e].min())
+for N in (120, 150, 165):
+    row = []
+    for c, s_ in KEY[:3]: v = sale(s_, c, N); row.append(f"{c} {s_} {v[0]}일째 {v[1]:.2f}배 → 최저 {v[2]:.2f}배 ({v[3]:.2f})")
+    for c in ("2018", "2022"): vs = np.array([sale(s_, c, N) for s_ in ALT[c]]); m = np.median(vs, axis=0); row.append(f"{c} 알트 가운데 {m[0]:.0f}일째 {m[1]:.2f}배 → 최저 {m[2]:.2f}배 ({m[3]:.2f}) · 산 값 밑으로 간 코인 {int((vs[:, 2] < 1).sum())}/{len(vs)} (계속 들면 {int((vs[:, 3] < 1).sum())}/{len(vs)})")
+    P(f"  {N}일까지 보유: " + " | ".join(row))
+
+b = book("SOL", *LOHI["2022"]); L = pd.Timestamp(LOHI["2022"][0])
+P("   솔라나 2022, 섞은 값과 그냥 든 값: " + " · ".join(f"{n}일째 {at(b['Y'], '2022', n):.2f} / {at(b['H'], '2022', n):.2f}배" for n in (60, 90, 120, 150, 165, 205)))
+
+P("\n== 8. 첫 매수 신호 뒤, 든 값이 고점 대비 X 내리면 팔고 그 뒤부터 규칙(꺼졌다 다시 켜질 때 매수) — 400일째 / 비트코인 고점 날 / 사이클 끝")
+def trail(sym, c, X):
+    b = book(sym, *LOHI[c]); pos, lr = b["pos"], b["lr"]; p = pos.values; v = lr.values; n = len(p); y = np.zeros(n, bool); first = int(np.argmax(p)) if p.any() else n; eq = pk = 1.0; i = 0
+    while i < n:
+        y[i] = True; eq *= 1 + v[i]; pk = max(pk, eq); i += 1
+        if i > first and eq / pk - 1 <= -X: break
+    ok = False
+    for j in range(i, n):
+        if not p[j]: ok = True
+        y[j] = p[j] and ok
+    y = pd.Series(y, pos.index); sw = y.astype(int).diff().abs(); sw.iloc[0] = 1; E = ((1 + lr * y) * (1 - FEE) ** sw).cumprod(); L = pd.Timestamp(LOHI[c][0]); g = lambda d: float(E.iloc[E.index.get_indexer([d], method="ffill")[0]])
+    return g(L + pd.Timedelta(days=400)), g(TOP[c]), float(E.iloc[-1])
+for X in (0.3, 0.4, 0.5):
+    row = []
+    for c, s_ in KEY: v = trail(s_, c, X); row.append(f"{c} {s_} {v[0]:5.1f}/{v[1]:6.1f}/{v[2]:6.1f}")
+    for c in ("2018", "2022"): vs = {s_: trail(s_, c, X) for s_ in ALT[c]}; row.append(f"{c} 알트 가운데 {np.median([v[0] for v in vs.values()]):5.2f}/{np.median([v[1] for v in vs.values()]):5.1f}/{np.median([v[2] for v in vs.values()]):5.1f} (섞은 값보다 나은 코인 {sum(vs[k][2] > base[c][k][2] for k in vs)}/{len(vs)})")
+    P(f"  −{int(X * 100)}% 내리면 매도  " + " | ".join(row))
 T.to_csv(os.path.join(O, "bull_hold.csv"), index=False)
 open(os.path.join(O, "bull_hold.txt"), "w").write("\n".join(out) + "\n")
