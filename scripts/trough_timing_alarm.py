@@ -57,6 +57,40 @@ def exports():
 
 
 # ───────────── 메모리 관문 ─────────────
+FEAS_TARGETS = ["2027-04", "2027-05", "2027-06", "2027-07", "2027-08", "2027-09", "2027-10"]
+
+
+def manual_age_days():
+    """수출 파일이 저장소에 마지막으로 커밋된 뒤 지난 일수 (git 이력 필요; 없으면 None)"""
+    try:
+        import subprocess, time
+        out = subprocess.run(["git", "-C", ROOT, "log", "-1", "--format=%ct", "--",
+                              "data/manual/korea_export_8542.csv"], capture_output=True, text=True, timeout=20)
+        ts = int(out.stdout.strip())
+        return (time.time() - ts) / 86400
+    except Exception:
+        return None
+
+
+def feasibility(u3, last_m):
+    """각 목표 달에 관문(+3% 이하)이 열리려면 필요한 단가 하락이, 남은 개월 수의 '역대 최대 하락'
+    (2007~ 3개월 단가, 같은 기간 길이) 안에 드는지. 가장 이른 '가능한 달'을 돌려준다."""
+    hist = u3.loc[:last_m].dropna()
+    maxd = {k: float((hist / hist.shift(k) - 1).min()) for k in range(1, 13)}
+    cur = float(hist.iloc[-1]); res = {}
+    for tgt in FEAS_TARGETS:
+        t = pd.Timestamp(tgt + "-01")
+        k = (t.year - last_m.year) * 12 + t.month - last_m.month
+        base = u3.get(t - pd.DateOffset(months=12))
+        if k <= 0 or base is None or pd.isna(base):
+            continue
+        need = base * (1 + GATE / 100) / cur - 1
+        res[tgt] = {"need_pct": round(need * 100, 1), "record_pct": round(maxd[min(k, 12)] * 100, 1),
+                    "feasible": bool(need >= maxd[min(k, 12)])}
+    earliest = next((m for m, v in res.items() if v["feasible"]), None)
+    return res, earliest
+
+
 def unit_price(amt, wt):
     u3 = amt.rolling(3).sum() / wt.rolling(3).sum()
     yoy = (u3 / u3.shift(12) - 1) * 100
@@ -116,6 +150,13 @@ def memory_block(amt, wt, today):
         if base is not None and t > last_m:
             need[tgt] = round(float((base * (1 + GATE / 100) / u3.iloc[-1] - 1) * 100), 1)
     out["need_change_pct"] = need
+    feas, earliest = feasibility(u3, last_m)
+    _, earliest_prev = feasibility(u3, last_m - pd.DateOffset(months=1))
+    out["feasibility"] = feas
+    out["earliest_feasible"] = earliest
+    out["earliest_feasible_prev"] = earliest_prev
+    age = manual_age_days()
+    out["manual_age_days"] = None if age is None else round(age, 1)
     # 자료 신선도: 관세청 확정치는 다음 달 15일 전후 → 오늘 기준 기대 최신월
     exp_m = (pd.Timestamp(today) - pd.Timedelta(days=46)).to_period("M").to_timestamp()
     out["expected_month"] = exp_m.strftime("%Y-%m")
@@ -205,7 +246,12 @@ def run(today=None):
     vd, vd_prev = verdict(mem, st), verdict(mem, prev)
 
     alerts = []
-    if mem["gate_new"]:
+    age = mem.get("manual_age_days")
+    mem_fresh = (age is not None and age <= 3) or (age is None and pd.Timestamp(today).weekday() == 5)
+    if mem_fresh and mem["earliest_feasible"] != mem["earliest_feasible_prev"]:
+        alerts.append(f"메모리 경로로 가능한 가장 이른 관문 {mem['earliest_feasible_prev']} → {mem['earliest_feasible']} "
+                      f"({mem['last_month']} 자료 반영). 그보다 이른 달은 역대 최대 단가 하락 속도로도 불가")
+    if mem["gate_new"] and mem_fresh:
         alerts.append(f"★ 메모리 관문 통과: {mem['last_month']} 단가 3개월 전년비 {mem['yoy3']}% (≤ +{GATE}%). 2016년 이후 저점은 이 달 ±1개월")
     if st["new_cycle_low_today"]:
         alerts.append(f"SOX 사이클 신저가 종가 {st['sox']} (11/20 {PANIC_CLOSE} 아래) → 지연형 근거")
@@ -229,8 +275,8 @@ def run(today=None):
     lines = [
         f"[메모리 관문] 최신 {mem['last_month']}: 3개월 단가 전년비 {mem['yoy3']}% (전월 {mem['yoy3_prev']}%), 단가 전월비 {mem['u3_mom']:+}%",
         f"  관문(≤+{GATE}%) {'통과 ' + mem['gate_month'] if mem['gate_open'] else '미통과'} · 예상 도달월 **{mem['proj_main']}** (보합 {mem['proj_flat']}에 과거 오차 보정 {FLAT_BIAS}개월; 과거 오차 −3~+13개월, 가격 하락이 시작되면 앞당겨짐) · 참고: 추세감쇠 {mem['proj_fade']}, 추세유지 {mem['proj_trend']}",
-        f"  관문까지 필요한 단가 변화(현재 대비): " + ", ".join(f"{k} {v:+}%" for k, v in mem["need_change_pct"].items()) +
-        " (역대 5개월 최대 하락 −25.2%)",
+        f"  가능한 가장 이른 관문: {mem['earliest_feasible']} · 달별 필요 하락 vs 같은 기간 역대 최대: " +
+        ", ".join(f"{k} {v['need_pct']:+}%/{v['record_pct']}%{'' if v['feasible'] else '✗'}" for k, v in mem["feasibility"].items()),
         f"[가격] SOX {st['sox']:,.2f} · 고점 대비 {st['dd_peak_pct']}% · 사이클 최저 종가 {st['cycle_low_close']:,.2f}({st['cycle_low_date']}) · 그 뒤 {st['rally_from_low_pct']:+}% · 200일선 {st['ma200']:,.0f}",
         f"[상대강도] SOX/QQQ 20일 {st['rs20_pct']:+}%, 60일 {st['rs60_pct']:+}% · 20일 신저가 없음 {st['no_new_low_20d']} → 스위치 {'ON' if st['S1_price_rs'] else 'OFF'}",
         f"[신용] VIX {st['vix']} (60일 최고 {st['vix60max']}) · 하이일드 {st['hy']}% (60일 최고 {st['hy60max']}, 60일 변화 {st['hy60chg']:+}) · NFCI {st['nfci']} → 스위치 {'ON' if st['S3_credit_peak_passed'] else 'OFF'}",
