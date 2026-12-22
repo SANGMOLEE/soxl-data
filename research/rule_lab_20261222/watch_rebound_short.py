@@ -1,0 +1,50 @@
+"""반등 뒤 숏 신호 감시·채점 (집중연구 대상, 2026-12-23 주인님 지시).
+규칙: SOXL D(당일 -8%↓, 종가 위치 하위 20%, 전일 하락) 뒤 첫날 종가가 +10%↑면 금지.
+      2~7일째 종가가 처음으로 D 종가 +10% 이상이고 200일선 아래 & VIX<30 이면 그 종가에 SOXS 매수, +10% / -15% / 5거래일.
+사용: python3 -I watch_rebound_short.py [상태파일]   새로 생긴 일만 "새 소식:" 으로 찍는다. 장중에 돌리면 오늘 봉은 잠정값.
+"""
+import json,sys,os,urllib.request,urllib.parse,datetime as dt
+from zoneinfo import ZoneInfo
+import pandas as pd
+NY,KST=ZoneInfo("America/New_York"),ZoneInfo("Asia/Seoul"); START="2026-10-30"
+STATE=sys.argv[1] if len(sys.argv)>1 else "/mnt/project-files/rule_lab/rebound_short_state.json"
+def get(t):
+    u="https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?range=2y&interval=1d"
+    j=json.load(urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"Mozilla/5.0"}),timeout=30))["chart"]["result"][0]
+    q=j["indicators"]["quote"][0]; ix=[dt.datetime.fromtimestamp(x,NY).date() for x in j["timestamp"]]
+    d=pd.DataFrame({k:q[k] for k in("open","high","low","close")},index=pd.to_datetime(ix)).dropna()
+    return d[~d.index.duplicated(keep="last")],j["meta"]
+x,m=get("SOXL"); s,_=get("SOXS"); v,_=get("^VIX")
+now=dt.datetime.now(NY); reg=m["currentTradingPeriod"]["regular"]; end=dt.datetime.fromtimestamp(reg["end"],NY); last=x.index[-1].date()
+live=last==now.date() and now<end+dt.timedelta(minutes=5)
+s=s.reindex(x.index); v=v.close.reindex(x.index).ffill(); c=x.close; r=c.pct_change(); ma=c.rolling(200).mean(); pos=(c-x.low)/(x.high-x.low)
+D=(r<=-.08)&(pos<=.2)&(r.shift(1)<0); n=len(x); ev={}; rows=[]
+tag=lambda i:" (장중 잠정)" if live and i==n-1 else ""
+for i in [k for k in range(n) if D.iloc[k] and x.index[k]>=pd.Timestamp(START)]:
+    d0=str(x.index[i].date()); thr=c.iloc[i]*1.10; st=f"감시 중: 2~7일째 종가 {thr:.2f} 이상이면 후보"; key="armed"
+    if i+1<n and c.iloc[i+1]/c.iloc[i]-1>=.10: st=f"금지: 첫날 {(c.iloc[i+1]/c.iloc[i]-1)*100:+.1f}%{tag(i+1)}"; key="ban"
+    else:
+        hit=next((j for j in range(i+2,min(i+8,n)) if c.iloc[j]>=thr),None)
+        if hit is not None:
+            why=[] if c.iloc[hit]<ma.iloc[hit] else [f"200일선 {ma.iloc[hit]:.2f} 위"]
+            if v.iloc[hit]>=30: why.append(f"VIX {v.iloc[hit]:.1f}")
+            if why: st=f"필터 불통과 {x.index[hit].date()}: {', '.join(why)}{tag(hit)}"; key="filtered"
+            else:
+                e=s.close.iloc[hit]; res=None
+                for k in range(hit+1,min(n,hit+6)):
+                    o,h,l,cl=s.iloc[k][["open","high","low","close"]]
+                    if o<=e*.85 or o>=e*1.1: res=(o/e-1,k)
+                    elif l<=e*.85: res=(-.15,k)
+                    elif h>=e*1.1: res=(.10,k)
+                    elif k==hit+5 and not(live and k==n-1): res=(cl/e-1,k)
+                    if res: break
+                if res: st=f"발동 {x.index[hit].date()} SOXS {e:.2f} → {x.index[res[1]].date()} {res[0]*100:+.1f}% (비용 전)"; key="closed"
+                else: st=f"발동 {x.index[hit].date()} SOXS {e:.2f}, 익절 {e*1.1:.2f} / 손절 {e*.85:.2f} / 5거래일째 종가, 현재 {(s.close.iloc[-1]/e-1)*100:+.1f}%{tag(hit)}"; key="open"
+        elif n-1-i>=7: st="미발동: 7일 안에 기준 도달 없음"; key="none"
+        elif n-1-i>=2 and c.iloc[-1]>=thr*.97: st+=f" (근접, 현재 {c.iloc[-1]:.2f})"; key="near"
+    ev[d0]=key+("_live" if live and i==n-1 else ""); rows.append((d0,round(float(c.iloc[i]),2),round(float(thr),2),st+(" / D 자체가 장중 잠정" if live and i==n-1 else "")))
+old=json.load(open(STATE)) if os.path.exists(STATE) else {}
+print(f"{now.astimezone(KST):%Y-%m-%d %H:%M} KST · SOXL {c.iloc[-1]:.2f} ({r.iloc[-1]*100:+.1f}%, 범위 위치 {pos.iloc[-1]*100:.0f}%) · 200일선 {ma.iloc[-1]:.2f} · VIX {v.iloc[-1]:.1f} · {'장중' if live else '마감 자료'} · 마감 {end.astimezone(KST):%m/%d %H:%M} KST")
+for q in rows: print(" | ".join(map(str,q)))
+new=[q for q in rows if old.get(q[0])!=ev[q[0]]]; new+=[(k,"장중에는 D였으나 종가 기준으로 취소") for k in old if k not in ev]; print("새 소식:",new if new else "없음")
+json.dump(ev,open(STATE,"w"))
