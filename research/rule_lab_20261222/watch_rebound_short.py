@@ -21,6 +21,14 @@ def get(t):
     return d.dropna(),j["meta"]
 x,m=get("SOXL"); s,_=get("SOXS"); v,_=get("^VIX")
 now=dt.datetime.now(NY); reg=m["currentTradingPeriod"]["regular"]; end=dt.datetime.fromtimestamp(reg["end"],NY); last=x.index[-1].date()
+def leg(e,j,tp=.10,at_open=False):
+    """j일 신호, 가격 e에 산 SOXS의 결과 (수익, 청산일 위치). 아직이면 None. at_open=다음 날 시가 매수라 첫날은 시가 갭 판정을 하지 않음."""
+    for k in range(j+1,min(n,j+6)):
+        o,h,l,cl=s.iloc[k][["open","high","low","close"]]
+        if not(at_open and k==j+1) and (o<=e*.85 or o>=e*(1+tp)): return o/e-1,k
+        if l<=e*.85: return -.15,k
+        if h>=e*(1+tp): return tp,k
+        if k==j+5 and not(live and k==n-1): return cl/e-1,k
 live=last==now.date() and now<end+dt.timedelta(minutes=5)
 s=s.reindex(x.index); v=v.close.reindex(x.index).ffill(); c=x.close; r=c.pct_change(); ma=c.rolling(200).mean(); pos=(c-x.low)/(x.high-x.low)
 D=(r<=-.08)&(pos<=.2)&(r.shift(1)<0); n=len(x); ev={}; rows=[]
@@ -35,15 +43,10 @@ for i in [k for k in range(n) if D.iloc[k] and x.index[k]>=pd.Timestamp(START)]:
             if v.iloc[hit]>=30: why.append(f"VIX {v.iloc[hit]:.1f}")
             if why: st=f"필터 불통과 {x.index[hit].date()}: {', '.join(why)}{tag(hit)}"; key="filtered"
             else:
-                e=s.close.iloc[hit]; res=None
-                for k in range(hit+1,min(n,hit+6)):
-                    o,h,l,cl=s.iloc[k][["open","high","low","close"]]
-                    if o<=e*.85 or o>=e*1.1: res=(o/e-1,k)
-                    elif l<=e*.85: res=(-.15,k)
-                    elif h>=e*1.1: res=(.10,k)
-                    elif k==hit+5 and not(live and k==n-1): res=(cl/e-1,k)
-                    if res: break
-                if res: st=f"발동 {x.index[hit].date()} SOXS {e:.2f} → {x.index[res[1]].date()} {res[0]*100:+.1f}% (비용 전)"; key="closed"
+                e=s.close.iloc[hit]; res=leg(e,hit); alt=[]
+                for nm,e2,tp in (("익절+20%",e,.20),("다음 시가 매수",s.open.iloc[hit+1] if hit+1<n else None,.10)):   # 나란히 채점(2026-12-24)
+                    q=leg(e2,hit,tp,nm!="익절+20%") if e2 else None; alt.append(f"{nm} {'%+.1f%%'%(q[0]*100) if q else '진행 중'}")
+                if res: st=f"발동 {x.index[hit].date()} SOXS {e:.2f} → {x.index[res[1]].date()} {res[0]*100:+.1f}% (비용 전) [{", ".join(alt)}]"; key="closed"
                 else: st=f"발동 {x.index[hit].date()} SOXS {e:.2f}, 익절 {e*1.1:.2f} / 손절 {e*.85:.2f} / 5거래일째 종가, 현재 {(s.close.iloc[-1]/e-1)*100:+.1f}%{tag(hit)}"; key="open"
         elif n-1-i>=7: st="미발동: 7일 안에 기준 도달 없음"; key="none"
         elif n-1-i>=2 and c.iloc[-1]>=thr*.97: st+=f" (근접, 현재 {c.iloc[-1]:.2f})"; key="near"
