@@ -12,8 +12,13 @@ def get(t):
     u="https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?range=2y&interval=1d"
     j=json.load(urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"Mozilla/5.0"}),timeout=30))["chart"]["result"][0]
     q=j["indicators"]["quote"][0]; ix=[dt.datetime.fromtimestamp(x,NY).date() for x in j["timestamp"]]
-    d=pd.DataFrame({k:q[k] for k in("open","high","low","close")},index=pd.to_datetime(ix)).dropna()
-    return d[~d.index.duplicated(keep="last")],j["meta"]
+    d=pd.DataFrame({k:q[k] for k in("open","high","low","close")},index=pd.to_datetime(ix)); d=d[~d.index.duplicated(keep="last")]
+    bad=[k for k in d.index[-6:] if d.loc[k].isna().any()]
+    if bad:   # 야후 일봉이 하루 비는 일이 있다(2026-12-23에 12/22 봉이 빔). 정규장 60분봉으로 채우고, 못 채우면 알린다.
+        h=json.load(urllib.request.urlopen(urllib.request.Request("https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?range=10d&interval=60m",headers={"User-Agent":"Mozilla/5.0"}),timeout=30))["chart"]["result"][0]
+        w=h["indicators"]["quote"][0]; b=pd.DataFrame({k:w[k] for k in("open","high","low","close")},index=pd.to_datetime([dt.datetime.fromtimestamp(x,NY).date() for x in h["timestamp"]])).dropna().groupby(level=0).agg({"open":"first","high":"max","low":"min","close":"last"})
+        for k in bad: print(f"주의: {t} {k.date()} 일봉이 비어", "60분봉으로 채움(종가는 근삿값)" if k in b.index else "있고 채우지 못함. 판정을 믿지 말 것"); d.loc[k]=b.loc[k] if k in b.index else d.loc[k]
+    return d.dropna(),j["meta"]
 x,m=get("SOXL"); s,_=get("SOXS"); v,_=get("^VIX")
 now=dt.datetime.now(NY); reg=m["currentTradingPeriod"]["regular"]; end=dt.datetime.fromtimestamp(reg["end"],NY); last=x.index[-1].date()
 live=last==now.date() and now<end+dt.timedelta(minutes=5)

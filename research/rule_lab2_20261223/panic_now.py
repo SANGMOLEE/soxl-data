@@ -4,14 +4,20 @@
 import json,os,sys,time,urllib.parse,urllib.request
 from concurrent.futures import ThreadPoolExecutor
 HERE=os.path.dirname(os.path.abspath(__file__))
+def chart(t,q): return json.load(urllib.request.urlopen(urllib.request.Request("https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?"+q,headers={"User-Agent":"Mozilla/5.0"}),timeout=20))["chart"]["result"][0]
 def bars(t):
-    u="https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?range=7d&interval=1d"
     for k in range(3):
         try:
-            j=json.load(urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"Mozilla/5.0"}),timeout=20))["chart"]["result"][0]
-            q=j["indicators"]["quote"][0]; b=[x for x in zip(j["timestamp"],q["high"],q["low"],q["close"]) if x[3]]
-            (_,_,_,a),(_,_,_,p),(ts,h,l,c)=b[-3:]
-            return t,ts,c/p-1,(c-l)/(h-l) if h>l else .5,p/a-1
+            j=chart(t,"range=7d&interval=1d"); q=j["indicators"]["quote"][0]; b=[list(x) for x in zip(j["timestamp"],q["high"],q["low"],q["close"])]
+            if any(not x[3] for x in b[-3:]):   # 일봉이 하루 비면 정규장 60분봉으로 채운다
+                h=chart(t,"range=5d&interval=60m"); w=h["indicators"]["quote"][0]; day=lambda s:time.strftime("%Y-%m-%d",time.gmtime(s))
+                for x in b[-3:]:
+                    if not x[3]:
+                        z=[y for y in zip(h["timestamp"],w["high"],w["low"],w["close"]) if y[3] and day(y[0])==day(x[0])]
+                        if not z: return t,None,None,None,None
+                        x[1:]=[max(y[1] for y in z),min(y[2] for y in z),z[-1][3]]
+            (_,_,_,a),(_,_,_,p),(ts,h_,l,c)=b[-3:]
+            return t,ts,c/p-1,(c-l)/(h_-l) if h_>l else .5,p/a-1
         except Exception: time.sleep(1.5)
     return t,None,None,None,None
 def share(names):
