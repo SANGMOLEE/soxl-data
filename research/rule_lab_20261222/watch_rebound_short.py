@@ -5,6 +5,7 @@
 """
 import json,sys,os,urllib.request,urllib.parse,datetime as dt
 from zoneinfo import ZoneInfo
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","signal_watch")); from divadj import back_adjust   # 배당락 조정(2026-12-29)
 import pandas as pd
 NY,KST=ZoneInfo("America/New_York"),ZoneInfo("Asia/Seoul"); START="2026-10-30"
 STATE=sys.argv[1] if len(sys.argv)>1 else "/mnt/project-files/rule_lab/rebound_short_state.json"
@@ -20,7 +21,9 @@ def get(t):
         for k in bad: print(f"주의: {t} {k.date()} 일봉이 비어", "60분봉으로 채움(종가는 근삿값)" if k in b.index else "있고 채우지 못함. 판정을 믿지 말 것"); d.loc[k]=b.loc[k] if k in b.index else d.loc[k]
     return d.dropna(),j["meta"]
 x,m=get("SOXL"); s,_=get("SOXS"); v,_=get("^VIX")
-now=dt.datetime.now(NY); reg=m["currentTradingPeriod"]["regular"]; end=dt.datetime.fromtimestamp(reg["end"],NY); last=x.index[-1].date()
+now=dt.datetime.now(NY); (x,nx),(s,ns)=back_adjust("SOXL",x,x.index[-1].date()==now.date()),back_adjust("SOXS",s,s.index[-1].date()==now.date())
+for q in nx+ns: print(q)
+reg=m["currentTradingPeriod"]["regular"]; end=dt.datetime.fromtimestamp(reg["end"],NY); last=x.index[-1].date()
 def leg(e,j,tp=.10,at_open=False):
     """j일 신호, 가격 e에 산 SOXS의 결과 (수익, 청산일 위치). 아직이면 None. at_open=다음 날 시가 매수라 첫날은 시가 갭 판정을 하지 않음."""
     for k in range(j+1,min(n,j+6)):

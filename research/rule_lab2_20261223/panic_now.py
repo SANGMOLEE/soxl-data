@@ -3,7 +3,7 @@
 근거: 2005~2026 QQQ 다음 날 43건 65% +1.66%, SOXL 18건 83% +9.7%(사후에 찾음). 1986~2004 나스닥100 다음 날은 +0.51%로 확인 실패, 20일 보유는 두 시대 모두 플러스."""
 import json,os,sys,time,urllib.parse,urllib.request
 from concurrent.futures import ThreadPoolExecutor
-HERE=os.path.dirname(os.path.abspath(__file__))
+HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,os.path.join(HERE,"..","signal_watch")); from divadj import official_prev
 def chart(t,q): return json.load(urllib.request.urlopen(urllib.request.Request("https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?"+q,headers={"User-Agent":"Mozilla/5.0"}),timeout=20))["chart"]["result"][0]
 def bars(t):
     for k in range(3):
@@ -17,7 +17,11 @@ def bars(t):
                         if not z: return t,None,None,None,None
                         x[1:]=[max(y[1] for y in z),min(y[2] for y in z),z[-1][3]]
             (_,_,_,a),(_,_,_,p),(ts,h_,l,c)=b[-3:]
-            return t,ts,c/p-1,(c-l)/(h_-l) if h_>l else .5,p/a-1
+            r=c/p-1
+            if r<=-.08:   # 배당락으로 크게 빠져 보이는 종목을 거른다(2026-12-29)
+                d,q=official_prev(t)
+                if q and d.isoformat()==time.strftime("%Y-%m-%d",time.gmtime(ts)): r=c/q-1
+            return t,ts,r,(c-l)/(h_-l) if h_>l else .5,p/a-1
         except Exception: time.sleep(1.5)
     return t,None,None,None,None
 def share(names):
