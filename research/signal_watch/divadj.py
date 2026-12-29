@@ -1,7 +1,7 @@
 """배당락을 뺀 전일 종가. 2026-12-29 KORU(-0.3601)·SOXL(-0.1518) 배당락 날 KORU 등락이 -5.4%로 잘못 나와(실제 +0.3%) 만듦.
 야후 일봉의 배당 이벤트는 배당락 당일에 비어 있으므로, 당일은 5분봉 meta.previousClose(거래소가 배당락을 뺀 전일 종가)를 쓰고
 그 비율을 상태 파일에 적어 다음 날부터 쓴다. 적어 둔 것이 없으면 배당 이벤트로 셈한다."""
-import json,os,datetime as dt,urllib.request,urllib.parse
+import json,os,subprocess,datetime as dt,urllib.request,urllib.parse
 from zoneinfo import ZoneInfo
 NY=ZoneInfo("America/New_York"); LOG=os.environ.get("DIVLOG","/mnt/project-files/rule_lab/exdiv_state.json")
 def chart(t,q): return json.load(urllib.request.urlopen(urllib.request.Request("https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?"+q,headers={"User-Agent":"Mozilla/5.0"}),timeout=30))["chart"]["result"][0]
@@ -16,6 +16,17 @@ def cross_check(t,prev,tol=.025):
     if not b.get("previousClose") or abs(a["regularMarketTime"]-b["regularMarketTime"])>900: return False,f"{t}: {BASE[t]} 시세나 전일 종가를 못 받아 견주지 못함"
     r,u=a["regularMarketPrice"]/prev-1,b["regularMarketPrice"]/b["previousClose"]-1
     return abs(r-3*u)<=tol,f"견줌 {t} {r*100:+.1f}% 대 {BASE[t]} {u*100:+.2f}%×3 = {u*300:+.1f}%"
+def toss(names):
+    """토스증권 화면의 기준가(배당락을 뺀 전일 종가)와 현재가. 못 받으면 빈 사전과 까닭."""
+    try:
+        r=subprocess.run(["node",os.path.join(os.path.dirname(os.path.abspath(__file__)),"toss_quote.js"),*names],capture_output=True,text=True,timeout=75); j=json.loads(r.stdout.strip().splitlines()[-1])
+        return {t:q for t,q in j.items() if isinstance(q,dict) and q.get("base") and q.get("close")},"; ".join(f"{t} {q['error']}" for t,q in j.items() if isinstance(q,dict) and "error" in q) or str(j.get("error",""))
+    except Exception as e: return {},f"{type(e).__name__}"
+def toss_check(t,q,price,prev,tol=.007):
+    """우리 등락률과 토스 등락률을 견준다. 토스 가격은 센트 아래를 버리므로 0.7%p까지는 같다고 본다. (같음, 토스 등락률, 글)"""
+    age=(dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(q["time"].replace("Z","+00:00"))).total_seconds()/60
+    a,b=price/prev-1,q["close"]/q["base"]-1
+    return abs(a-b)<=tol and age<20,b,f"토스 {t} {q['close']:.2f} ({b*100:+.1f}%, 기준가 {q['base']:.2f}, {age:.0f}분 전) 대 우리 {a*100:+.1f}%(기준가 {prev:.2f})"
 def load(): return json.load(open(LOG)) if os.path.exists(LOG) else {}
 def back_adjust(t,d,live=True):
     """시고저종 표(날짜 색인)를 배당락만큼 뒤로 조정한다. 오늘 가격은 그대로다."""
