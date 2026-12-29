@@ -30,8 +30,8 @@ def fake(day,cut):
 def run(day,mode):
     d=dt.date.fromisoformat(day); half=[s for s,*_ in H["SOXL"] if dt.datetime.fromtimestamp(s,NY).date()==d and dt.datetime.fromtimestamp(s,NY).time()==dt.time(14,30)]==[]
     cut=dt.datetime.combine(d,dt.time(9,31) if mode=="open" else (dt.time(12,29) if half else dt.time(15,29)),NY); Now.T=cut
-    f=fake(day,cut); divadj.chart=f; divadj.LOG="/tmp/w/v1/log.json"; os.environ["DLOG"]="/tmp/w/v1/dlog.json"; divadj.toss=lambda n:({},"재생"); divadj.cross_check=lambda *a,**k:(True,"-")
-    src=re.sub(r"(?m)^def chart\(.*$","chart=_chart",SRC).replace("import json,os,sys,datetime as dt","import json,os,sys").replace("__file__",'"/home/user/soxl-data/research/signal_watch/signal_check.py"')
+    f=fake(day,cut); divadj.chart=f; divadj.LOG="/tmp/w/v1/log.json"; os.environ["DLOG"]="/tmp/w/v1/dlog.json"; divadj.toss=lambda n:({},"재생"); divadj.cross_check=lambda *a,**k:(True,"-"); divadj.past_check=lambda *a:[]
+    src=SRC.replace("import os,sys,datetime as dt","import os,sys").replace("__file__",'"/home/user/soxl-data/research/signal_watch/signal_check.py"')
     m=type("m",(),{}); 
     for k in("date","time","timedelta","timezone"): setattr(m,k,getattr(dt,k))
     m.datetime=Now; sys.argv=["x",mode]; b=io.StringIO()

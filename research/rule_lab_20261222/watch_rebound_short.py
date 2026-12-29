@@ -5,22 +5,23 @@
 """
 import json,sys,os,urllib.request,urllib.parse,datetime as dt
 from zoneinfo import ZoneInfo
-sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","signal_watch")); from divadj import back_adjust   # 배당락 조정(2026-12-29)
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","signal_watch")); from divadj import back_adjust,load_state,save_state   # 배당락 조정(2026-12-29)
 import pandas as pd
 NY,KST=ZoneInfo("America/New_York"),ZoneInfo("Asia/Seoul"); START="2026-10-30"
 STATE=sys.argv[1] if len(sys.argv)>1 else "/mnt/project-files/rule_lab/rebound_short_state.json"
+OPEN=set()
 def get(t):
     u="https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?range=2y&interval=1d"
     j=json.load(urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"Mozilla/5.0"}),timeout=30))["chart"]["result"][0]
     q=j["indicators"]["quote"][0]; ix=[dt.datetime.fromtimestamp(x,NY).date() for x in j["timestamp"]]
     d=pd.DataFrame({k:q[k] for k in("open","high","low","close")},index=pd.to_datetime(ix)); d=d[~d.index.duplicated(keep="last")]
-    bad=[k for k in d.index[-6:] if d.loc[k].isna().any()]
+    bad=[k for k in d.index[-6:] if d.loc[k].isna().any() and k in OPEN]   # 휴장일의 빈 줄은 결함이 아님
     if bad:   # 야후 일봉이 하루 비는 일이 있다(2026-12-23에 12/22 봉이 빔). 정규장 60분봉으로 채우고, 못 채우면 알린다.
         h=json.load(urllib.request.urlopen(urllib.request.Request("https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?range=10d&interval=60m",headers={"User-Agent":"Mozilla/5.0"}),timeout=30))["chart"]["result"][0]
         w=h["indicators"]["quote"][0]; b=pd.DataFrame({k:w[k] for k in("open","high","low","close")},index=pd.to_datetime([dt.datetime.fromtimestamp(x,NY).date() for x in h["timestamp"]])).dropna().groupby(level=0).agg({"open":"first","high":"max","low":"min","close":"last"})
         for k in bad: print(f"주의: {t} {k.date()} 일봉이 비어", "60분봉으로 채움(종가는 근삿값)" if k in b.index else "있고 채우지 못함. 판정을 믿지 말 것"); d.loc[k]=b.loc[k] if k in b.index else d.loc[k]
     return d.dropna(),j["meta"]
-x,m=get("SOXL"); s,_=get("SOXS"); v,_=get("^VIX")
+OPEN|=set(pd.date_range("2026-01-01",dt.date.today())); x,m=get("SOXL"); OPEN&=set(x.index); s,_=get("SOXS"); v,_=get("^VIX")
 now=dt.datetime.now(NY); (x,nx),(s,ns)=back_adjust("SOXL",x,x.index[-1].date()==now.date()),back_adjust("SOXS",s,s.index[-1].date()==now.date())
 for q in nx+ns: print(q)
 reg=m["currentTradingPeriod"]["regular"]; end=dt.datetime.fromtimestamp(reg["end"],NY); last=x.index[-1].date()
@@ -55,8 +56,8 @@ for i in [k for k in range(n) if D.iloc[k] and x.index[k]>=pd.Timestamp(START)]:
         elif n-1-i>=7: st="미발동: 7일 안에 기준 도달 없음"; key="none"
         elif n-1-i>=2 and c.iloc[-1]>=thr*.97: st+=f" (근접, 현재 {c.iloc[-1]:.2f})"; key="near"
     ev[d0]=key+("_live" if live and i==n-1 else ""); rows.append((d0,round(float(c.iloc[i]),2),round(float(thr),2),st+(" / D 자체가 장중 잠정" if live and i==n-1 else "")))
-old=json.load(open(STATE)) if os.path.exists(STATE) else {}
+old=load_state(STATE)
 print(f"{now.astimezone(KST):%Y-%m-%d %H:%M} KST · SOXL {c.iloc[-1]:.2f} ({r.iloc[-1]*100:+.1f}%, 범위 위치 {pos.iloc[-1]*100:.0f}%) · 200일선 {ma.iloc[-1]:.2f} · VIX {v.iloc[-1]:.1f} · {'장중' if live else '마감 자료'} · 마감 {end.astimezone(KST):%m/%d %H:%M} KST")
 for q in rows: print(" | ".join(map(str,q)))
 new=[q for q in rows if old.get(q[0])!=ev[q[0]]]; new+=[(k,"장중에는 D였으나 종가 기준으로 취소") for k in old if k not in ev]; print("새 소식:",new if new else "없음")
-json.dump(ev,open(STATE,"w"))
+save_state(STATE,ev)

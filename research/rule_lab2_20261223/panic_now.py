@@ -3,7 +3,7 @@
 근거: 2005~2026 QQQ 다음 날 43건 65% +1.66%, SOXL 18건 83% +9.7%(사후에 찾음). 1986~2004 나스닥100 다음 날은 +0.51%로 확인 실패, 20일 보유는 두 시대 모두 플러스."""
 import json,os,sys,time,urllib.parse,urllib.request
 from concurrent.futures import ThreadPoolExecutor
-HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,os.path.join(HERE,"..","signal_watch")); from divadj import official_prev
+HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,os.path.join(HERE,"..","signal_watch")); from divadj import official_prev,load_state,save_state
 def chart(t,q): return json.load(urllib.request.urlopen(urllib.request.Request("https://query2.finance.yahoo.com/v8/finance/chart/"+urllib.parse.quote(t)+"?"+q,headers={"User-Agent":"Mozilla/5.0"}),timeout=20))["chart"]["result"][0]
 def bars(t):
     for k in range(3):
@@ -26,6 +26,7 @@ def bars(t):
     return t,None,None,None,None
 def share(names):
     with ThreadPoolExecutor(5) as ex: R=[r for r in ex.map(bars,names) if r[1]]
+    if not R: return "자료 없음",0,[],0
     last=max(time.strftime("%Y-%m-%d",time.gmtime(r[1])) for r in R); R=[r for r in R if time.strftime("%Y-%m-%d",time.gmtime(r[1]))==last]
     hit=[(r[0],round(r[2]*100,1)) for r in R if r[2]<=-.08 and r[3]<.2 and r[4]<0]
     return last,len(R),hit,sum(r[2]<=-.08 for r in R)
@@ -37,12 +38,12 @@ def after(t,day):
     i=k.index(day); return " / ".join(f"{h}일 {(c[i+h][1]/c[i][1]-1)*100:+.1f}%" if i+h<len(c) else f"{h}일 대기" for h in (1,5,20))
 if __name__=="__main__":
     STATE=sys.argv[1] if len(sys.argv)>1 else "/mnt/project-files/rule_lab/panic_state.json"
-    names=open(os.path.join(HERE,"panic_universe.txt")).read().split(); d,n,hit,big=share(names); p=len(hit)/n*100
-    log=json.load(open(STATE)) if os.path.exists(STATE) else {}
+    names=open(os.path.join(HERE,"panic_universe.txt")).read().split(); d,n,hit,big=share(names); p=len(hit)/max(n,1)*100
+    log=load_state(STATE)
     print(f"{d} 확인 {n}/{len(names)}종 | D 조건 {len(hit)}종 = {p:.1f}% (기준 3.5%) | -8%↓ {big}종 | {hit[:12]}")
-    if n<len(names)*.9: print("주의: 시세를 못 받은 종목이 많아 비율을 믿지 말 것")
+    if n<len(names)*.9: print("새 소식: 동시 투매 점검 실패. 시세를 받은 종목이 적어 비율을 내지 않음"); sys.exit()
     if p>=3.5 and d not in log: print("새 소식:",d,f"대형주 동시 투매 {p:.1f}%"); log[d]=round(p,1)
     elif p<3.5 and d in log: print("새 소식:",d,"장중에는 넘었으나 마감 자료로는 기준 미달, 취소"); del log[d]
     else: print("새 소식: 없음")
+    save_state(STATE,log)
     for k in list(log)[-5:]: print("  지난 신호",k,f"{log[k]}%","| SOXL",after("SOXL",k),"| QQQ",after("QQQ",k))
-    json.dump(log,open(STATE,"w"))
