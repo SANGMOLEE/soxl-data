@@ -34,7 +34,7 @@ def leg(e,j,tp=.10,at_open=False):
         if k==j+5 and not(live and k==n-1): return cl/e-1,k
 live=last==now.date() and now<end+dt.timedelta(minutes=5)
 s=s.reindex(x.index); v=v.close.reindex(x.index).ffill(); c=x.close; r=c.pct_change(); ma=c.rolling(200).mean(); pos=(c-x.low)/(x.high-x.low)
-D=(r<=-.08)&(pos<=.2)&(r.shift(1)<0); n=len(x); ev={}; rows=[]
+D=(r<=-.08)&(pos<=.2)&(r.shift(1)<0); n=len(x); ev={}; rows=[]; busy=-1
 tag=lambda i:" (장중 잠정)" if live and i==n-1 else ""
 for i in [k for k in range(n) if D.iloc[k] and x.index[k]>=pd.Timestamp(START)]:
     d0=str(x.index[i].date()); thr=c.iloc[i]*1.10; st=f"감시 중: 2~7일째 종가 {thr:.2f} 이상이면 후보"; key="armed"
@@ -44,9 +44,10 @@ for i in [k for k in range(n) if D.iloc[k] and x.index[k]>=pd.Timestamp(START)]:
         if hit is not None:
             why=[] if c.iloc[hit]<ma.iloc[hit] else [f"200일선 {ma.iloc[hit]:.2f} 위"]
             if v.iloc[hit]>=30: why.append(f"VIX {v.iloc[hit]:.1f}")
-            if why: st=f"필터 불통과 {x.index[hit].date()}: {', '.join(why)}{tag(hit)}"; key="filtered"
+            if not why and hit<=busy: st=f"건너뜀 {x.index[hit].date()}: 앞 신호의 숏을 들고 있음"; key="busy"
+            elif why: st=f"필터 불통과 {x.index[hit].date()}: {', '.join(why)}{tag(hit)}"; key="filtered"
             else:
-                e=s.close.iloc[hit]; res=leg(e,hit); alt=[]
+                e=s.close.iloc[hit]; res=leg(e,hit); alt=[]; busy=res[1] if res else hit+5
                 for nm,e2,tp in (("익절+20%",e,.20),("다음 시가 매수",s.open.iloc[hit+1] if hit+1<n else None,.10)):   # 나란히 채점(2026-12-24)
                     q=leg(e2,hit,tp,nm!="익절+20%") if e2 else None; alt.append(f"{nm} {'%+.1f%%'%(q[0]*100) if q else '진행 중'}")
                 if res: st=f"발동 {x.index[hit].date()} SOXS {e:.2f} → {x.index[res[1]].date()} {res[0]*100:+.1f}% (비용 전) [{", ".join(alt)}]"; key="closed"
