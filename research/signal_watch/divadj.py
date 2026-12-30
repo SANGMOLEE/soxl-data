@@ -56,7 +56,7 @@ def back_adjust(t,d,live=True):
     for k,f in R.items(): d.loc[d.index.date<k,["open","high","low","close"]]*=f
     return d,note
 def ratios(t,closes,live=True,keep=True):
-    """closes={날짜: 분할만 조정한 종가}. {배당락일: 전일 종가에 곱할 비율}과 알림 글을 돌려준다. 0.02%보다 작은 차이는 반올림으로 본다.
+    """closes={날짜: 분할만 조정한 종가}. {배당락일: 전일 종가에 곱할 비율}과 알림 글을 돌려준다. 야후 배당 기록이 있으면 그것을 먼저 쓴다. 야후 5분봉 전일 종가는 배당이 없어도 공식 종가와 0.1%쯤 다를 수 있어(2026-12-30 SOXL 37.15 대 37.20) 0.25%보다 작은 차이는 배당락으로 보지 않는다.
     keep=False면(어제 일봉이 비어 종가가 근삿값일 때) 비율을 적어 두지 않는다."""
     k=sorted(closes); R={}; note=[]; prev={k[i]:closes[k[i-1]] for i in range(1,len(k))}
     z=lambda d:int(dt.datetime.combine(d,dt.time(),NY).timestamp())
@@ -66,13 +66,13 @@ def ratios(t,closes,live=True,keep=True):
     L=load().get(t,{})
     for d,f in L.items():
         d=dt.date.fromisoformat(d)
-        if d in prev: R[d]=f
+        if d in prev and d not in R: R[d]=f
     if live:
         d,p=official_prev(t)
         if d==k[-1] and d in prev:
             f=p/prev[d]
-            if abs(f-1)>.0002: R[d]=f; note.append(f"{t} 전일 종가 {prev[d]:.4f} → 배당락 기준 {p:.4f} ({(f-1)*100:+.2f}%)")
+            if abs(f-1)>.0025 and d not in R: R[d]=f; note.append(f"{t} 전일 종가 {prev[d]:.4f} → 배당락 기준 {p:.4f} ({(f-1)*100:+.2f}%)")
             if not .8<f<1.2: note.append(f"주의: {t} 전일 종가가 {(f-1)*100:+.0f}% 다름. 분할일 수 있으니 등락을 믿지 말고 확인할 것")
-            elif f<.999 and keep: A=load(); A.setdefault(t,{})[d.isoformat()]=round(f,6); save_state(LOG,A)
+            elif f<.9975 and keep: A=load(); A.setdefault(t,{})[d.isoformat()]=round(f,6); save_state(LOG,A)
         else: note.append(f"주의: {t} 배당락 기준 전일 종가를 못 받음. 전일 종가 그대로 씀")
     return R,note
